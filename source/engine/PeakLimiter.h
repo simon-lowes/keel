@@ -48,6 +48,11 @@ public:
     /** Processes in place. Channel count must match prepare(). */
     void process (float* const* channels, int numChannels, int numSamples) noexcept;
 
+    /** As process(), but each sample's gain is also held at or below gainLimit[i]
+        (one value per sample, linked across channels). A detector that sees more
+        than the samples, such as a true-peak estimate, feeds this. */
+    void process (float* const* channels, int numChannels, int numSamples, const float* gainLimit) noexcept;
+
     int getLatencySamples() const noexcept { return delaySamples; }
 
     /** Gain applied to the most recent sample (linear). */

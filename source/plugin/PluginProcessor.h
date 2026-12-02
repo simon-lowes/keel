@@ -1,16 +1,19 @@
 #pragma once
 
-#include "PeakLimiter.h"
+#include "LimiterChain.h"
+#include "LoudnessMeter.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace keel
 {
 
-class KeelProcessor final : public juce::AudioProcessor
+class KeelProcessor final : public juce::AudioProcessor,
+                            private juce::Timer
 {
 public:
     KeelProcessor();
+    ~KeelProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -41,10 +44,26 @@ public:
     static constexpr double lookaheadSeconds = 0.005;
     static constexpr double maxHoldSeconds = 0.1;
 
+    /** Output meter readings, written by the audio thread for the interface. */
+    struct Meters
+    {
+        std::atomic<float> momentary { -100.0f }, shortTerm { -100.0f }, integrated { -100.0f };
+        std::atomic<float> loudnessRange { 0.0f }, truePeak { -100.0f }, gainReduction { 0.0f };
+    };
+    Meters meters;
+
+    /** Clears integrated loudness, range and peak hold (safe from any thread). */
+    void resetMeters() noexcept { meterResetRequested = true; }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    LimiterChain::Settings readSettings() const noexcept;
+    void timerCallback() override;
 
-    PeakLimiter limiter;
+    LimiterChain limiter;
+    LoudnessMeter outputMeter;
+    std::atomic<int> latencyNeeded { 0 };
+    std::atomic<bool> meterResetRequested { false };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGain;
 
     std::atomic<float>* inputParam = nullptr;
@@ -52,6 +71,9 @@ private:
     std::atomic<float>* attackParam = nullptr;
     std::atomic<float>* holdParam = nullptr;
     std::atomic<float>* releaseParam = nullptr;
+    std::atomic<float>* oversamplingParam = nullptr;
+    std::atomic<float>* truePeakParam = nullptr;
+    std::atomic<float>* truePeakGridParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

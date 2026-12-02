@@ -1,8 +1,8 @@
 # Progress
 
-- [ ] M0 Scaffold
-- [ ] M1 Measurement harness + fast stage
-- [ ] M2 Oversampling, true peak, meters
+- [x] M0 Scaffold
+- [x] M1 Measurement harness + fast stage
+- [x] M2 Oversampling, true peak, meters
 - [ ] M3 Slow stage, adaptive release, low-end hold
 - [ ] M4 Frequency-aware detection, stereo/M-S link
 - [ ] M5 Clipper with ADAA

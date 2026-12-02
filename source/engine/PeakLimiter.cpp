@@ -119,6 +119,11 @@ void PeakLimiter::applySettings() noexcept
 
 void PeakLimiter::process (float* const* channels, int numChannels, int numSamples) noexcept
 {
+    process (channels, numChannels, numSamples, nullptr);
+}
+
+void PeakLimiter::process (float* const* channels, int numChannels, int numSamples, const float* gainLimit) noexcept
+{
     const int used = std::min (numChannels, channelCount);
     const auto window = static_cast<std::size_t> (delaySamples) + 1 + holdSamples;
 
@@ -129,7 +134,9 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
         for (int ch = 0; ch < used; ++ch)
             peak = std::max (peak, std::abs (channels[ch][i]));
 
-        const float needed = peak > ceiling ? ceiling / peak : 1.0f;
+        float needed = peak > ceiling ? ceiling / peak : 1.0f;
+        if (gainLimit != nullptr)
+            needed = std::min (needed, gainLimit[i]);
         const double held = minimum.push (needed, window);
 
         // Recover in the log domain (gain^a creeps towards 1), never above the minimum.
