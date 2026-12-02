@@ -1,6 +1,11 @@
 # The DSP engine: no JUCE, no allocation, locks or I/O on the audio path.
 add_library(keel_engine STATIC
-    PeakLimiter.cpp)
+    LimiterChain.cpp
+    LoudnessMeter.cpp
+    Oversampler.cpp
+    PeakLimiter.cpp
+    TruePeakInterpolator.cpp
+    TruePeakStage.cpp)
 
 target_include_directories(keel_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(keel_engine PUBLIC cxx_std_20)

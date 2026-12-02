@@ -14,3 +14,12 @@ Algorithms implemented from public literature (no code copied):
 
 - Sliding-window minimum: D. Lemire, "Streaming Maximum-Minimum Filter Using
   No More than Three Comparisons per Element", 2006.
+- Kaiser window and its beta formula: J. F. Kaiser, "Nonrecursive Digital
+  Filter Design Using the I0-sinh Window Function", 1974.
+- Half-band FIR oversampling: standard multirate practice (e.g. Crochiere and
+  Rabiner, "Multirate Digital Signal Processing", 1983).
+- True-peak margin: the fall-off bound for band-limited signals (R. P. Boas,
+  "Entire Functions", 1954; R. J. Duffin and A. C. Schaeffer, 1937).
+- K-weighting, gating and loudness: ITU-R BS.1770-5; EBU R128, Tech 3341 and
+  Tech 3342. The K-weighting filters are computed from analogue prototype
+  parameters fitted to the standard's published 48 kHz coefficients.

@@ -11,6 +11,18 @@ namespace
     const juce::ParameterID attackId { "attack", 1 };
     const juce::ParameterID holdId { "hold", 1 };
     const juce::ParameterID releaseId { "release", 1 };
+    const juce::ParameterID oversamplingId { "oversampling", 1 };
+    const juce::ParameterID truePeakId { "truePeak", 1 };
+    const juce::ParameterID truePeakGridId { "truePeakGrid", 1 };
+
+    // Choice indices are saved in sessions: only ever append.
+    constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
+    constexpr int truePeakGrids[] = { 4, 8, 16 };
+
+    float toDisplay (double value, float floor) noexcept
+    {
+        return std::isfinite (value) ? static_cast<float> (value) : floor;
+    }
 
     juce::NormalisableRange<float> skewedRange (float min, float max, float centre)
     {
@@ -36,6 +48,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
                                          Attributes().withLabel ("ms")));
     layout.add (std::make_unique<Float> (releaseId, "Release", skewedRange (1.0f, 1000.0f, 80.0f), 50.0f,
                                          Attributes().withLabel ("ms")));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (oversamplingId, "Oversampling",
+                                                              juce::StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
+    layout.add (std::make_unique<juce::AudioParameterBool> (truePeakId, "True Peak", true));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (truePeakGridId, "True Peak Detection",
+                                                              juce::StringArray { "4x + margin", "8x", "16x" }, 1));
     return layout;
 }
 
@@ -50,6 +67,37 @@ KeelProcessor::KeelProcessor()
     attackParam = parameters.getRawParameterValue (attackId.getParamID());
     holdParam = parameters.getRawParameterValue (holdId.getParamID());
     releaseParam = parameters.getRawParameterValue (releaseId.getParamID());
+    oversamplingParam = parameters.getRawParameterValue (oversamplingId.getParamID());
+    truePeakParam = parameters.getRawParameterValue (truePeakId.getParamID());
+    truePeakGridParam = parameters.getRawParameterValue (truePeakGridId.getParamID());
+
+    // Latency changes (oversampling, true peak) are reported from the message thread.
+    startTimerHz (10);
+}
+
+KeelProcessor::~KeelProcessor()
+{
+    stopTimer();
+}
+
+LimiterChain::Settings KeelProcessor::readSettings() const noexcept
+{
+    LimiterChain::Settings settings;
+    settings.ceiling = juce::Decibels::decibelsToGain (static_cast<double> (ceilingParam->load()));
+    settings.attackSeconds = attackParam->load() / 1000.0;
+    settings.holdSeconds = holdParam->load() / 1000.0;
+    settings.releaseSeconds = releaseParam->load() / 1000.0;
+    settings.oversampling = oversamplingFactors[juce::jlimit (0, 4, juce::roundToInt (oversamplingParam->load()))];
+    settings.truePeak = truePeakParam->load() > 0.5f;
+    settings.truePeakFactor = truePeakGrids[juce::jlimit (0, 2, juce::roundToInt (truePeakGridParam->load()))];
+    return settings;
+}
+
+void KeelProcessor::timerCallback()
+{
+    const int needed = latencyNeeded.load();
+    if (needed != getLatencySamples())
+        setLatencySamples (needed);
 }
 
 bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -60,10 +108,14 @@ bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     return layouts.getMainInputChannelSet() == out;
 }
 
-void KeelProcessor::prepareToPlay (double sampleRate, int)
+void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    limiter.prepare (sampleRate, getTotalNumOutputChannels(), lookaheadSeconds, maxHoldSeconds);
-    setLatencySamples (limiter.getLatencySamples());
+    limiter.prepare (sampleRate, getTotalNumOutputChannels(), juce::jmax (samplesPerBlock, 32), lookaheadSeconds, maxHoldSeconds);
+    limiter.setSettings (readSettings());
+    latencyNeeded = limiter.getLatencySamples();
+    setLatencySamples (latencyNeeded.load());
+
+    outputMeter.prepare (sampleRate, getTotalNumOutputChannels());
 
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
@@ -87,14 +139,24 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     else
         buffer.applyGain (inputGain.getTargetValue());
 
-    PeakLimiter::Settings settings;
-    settings.ceiling = juce::Decibels::decibelsToGain (static_cast<double> (ceilingParam->load()));
-    settings.attackSeconds = attackParam->load() / 1000.0;
-    settings.holdSeconds = holdParam->load() / 1000.0;
-    settings.releaseSeconds = releaseParam->load() / 1000.0;
-    limiter.setSettings (settings);
+    // Changing oversampling or true peak allocates nothing; the new latency is
+    // reported to the host from the timer.
+    limiter.setSettings (readSettings());
+    latencyNeeded = limiter.getLatencySamples();
 
     limiter.process (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), buffer.getNumSamples());
+
+    if (meterResetRequested.exchange (false))
+        outputMeter.resetIntegrated();
+    outputMeter.process (buffer.getArrayOfReadPointers(), buffer.getNumChannels(), buffer.getNumSamples());
+
+    constexpr float floor = -100.0f;
+    meters.momentary = toDisplay (outputMeter.getMomentary(), floor);
+    meters.shortTerm = toDisplay (outputMeter.getShortTerm(), floor);
+    meters.integrated = toDisplay (outputMeter.getIntegrated(), floor);
+    meters.loudnessRange = static_cast<float> (outputMeter.getLoudnessRange());
+    meters.truePeak = toDisplay (outputMeter.getTruePeakDb(), floor);
+    meters.gainReduction = -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), floor);
 }
 
 juce::AudioProcessorEditor* KeelProcessor::createEditor()
