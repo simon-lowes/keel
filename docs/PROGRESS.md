@@ -5,7 +5,7 @@
 - [x] M2 Oversampling, true peak, meters
 - [x] M3 Slow stage, adaptive release, low-end hold
 - [x] M4 Frequency-aware detection, stereo/M-S link
-- [ ] M5 Clipper with ADAA
+- [x] M5 Clipper with ADAA
 - [ ] M6 UI
 - [ ] M7 Dither, styles, state, measurement report
 - [ ] M8 Tuning, packaging, beta

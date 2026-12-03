@@ -83,6 +83,8 @@ private:
     std::atomic<float>* midWeightParam = nullptr;
     std::atomic<float>* highWeightParam = nullptr;
     std::atomic<float>* msLinkParam = nullptr;
+    std::atomic<float>* clipBalanceParam = nullptr;
+    std::atomic<float>* clipKneeParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

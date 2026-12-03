@@ -34,6 +34,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     lookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
 
     slowStage.prepare (sampleRate);
+    clipper.prepare (channelCount);
     oversampler.prepare (channelCount, maxBlock, maxOversampling);
 
     for (int i = 0; i < static_cast<int> (peakStages.size()); ++i)
@@ -53,6 +54,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
 void LimiterChain::reset() noexcept
 {
     slowStage.reset();
+    clipper.reset();
     oversampler.reset();
     for (auto& s : peakStages)
         s.reset();
@@ -82,7 +84,14 @@ void LimiterChain::applySettings (bool structural) noexcept
         safety = safetyActive (settings) ? &safetyStages[static_cast<std::size_t> (detectorIndex (safetyFactor (settings)))] : nullptr;
         if (safety != nullptr)
             safety->reset();
+        clipper.reset();
     }
+
+    // Switching the clipper on starts it from silence, so no stale state clicks.
+    const bool wantClipper = settings.clipBalance > 0.0;
+    if (wantClipper && ! clipperOn)
+        clipper.reset();
+    clipperOn = wantClipper;
 
     // The main stage aims where the safety stage would, so in steady state the
     // safety stage has nothing to do (it's there for what slips through).
@@ -96,6 +105,10 @@ void LimiterChain::applySettings (bool structural) noexcept
     peakSettings.stereoLink = settings.stereoLink;
     peakSettings.lowBandLink = settings.lowBandLink;
     peak->setSettings (peakSettings);
+
+    clipper.setThreshold (peakSettings.ceiling * clipThresholdFor (settings));
+    clipper.setKnee (settings.clipKnee);
+    clipper.setOrder (settings.clipOrder);
 
     SlowStage::Settings slowSettings;
     slowSettings.ceiling = settings.ceiling;
@@ -113,6 +126,12 @@ void LimiterChain::applySettings (bool structural) noexcept
         safety->setCeiling (settings.ceiling);
         safety->setLowEndHold (settings.lowEndHold);
     }
+}
+
+double LimiterChain::clipThresholdFor (const Settings& s) noexcept
+{
+    const double balance = std::clamp (s.clipBalance, 0.0, 1.0);
+    return std::pow (10.0, clipRangeDb * (1.0 - balance) / 20.0);
 }
 
 int LimiterChain::latencyFor (const Settings& candidate) const noexcept
@@ -146,11 +165,15 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
         if (settings.oversampling > 1)
         {
             auto* const* up = oversampler.upsample (pointers, pointerCount, count);
+            if (clipperOn)
+                clipper.process (up, pointerCount, count * settings.oversampling);
             peak->process (up, pointerCount, count * settings.oversampling);
             oversampler.downsample (pointers, pointerCount, count);
         }
         else
         {
+            if (clipperOn)
+                clipper.process (pointers, pointerCount, count);
             peak->process (pointers, pointerCount, count);
         }
 

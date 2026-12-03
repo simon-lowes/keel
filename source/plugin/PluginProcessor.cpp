@@ -23,6 +23,8 @@ namespace
     const juce::ParameterID midWeightId { "midWeight", 1 };
     const juce::ParameterID highWeightId { "highWeight", 1 };
     const juce::ParameterID msLinkId { "msLink", 1 };
+    const juce::ParameterID clipBalanceId { "clipBalance", 1 };
+    const juce::ParameterID clipKneeId { "clipKnee", 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
@@ -87,6 +89,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // How much the side signal counts in the ride's detection.
     layout.add (std::make_unique<Float> (msLinkId, "M/S Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 100.0f,
                                          Attributes().withLabel ("%")));
+
+    // M5. Default 0% is off, so the earlier sound is unchanged.
+    // How much of the peak reduction an anti-aliased clipper takes before the limiter:
+    // 0% none, 100% all of it (the limiter only tidies up).
+    layout.add (std::make_unique<Float> (clipBalanceId, "Clip Balance", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 0.0f,
+                                         Attributes().withLabel ("%")));
+    // How gently the clipper bends into its threshold: 0% hard, 100% softest.
+    layout.add (std::make_unique<Float> (clipKneeId, "Clip Knee", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 30.0f,
+                                         Attributes().withLabel ("%")));
     return layout;
 }
 
@@ -113,6 +124,8 @@ KeelProcessor::KeelProcessor()
     midWeightParam = parameters.getRawParameterValue (midWeightId.getParamID());
     highWeightParam = parameters.getRawParameterValue (highWeightId.getParamID());
     msLinkParam = parameters.getRawParameterValue (msLinkId.getParamID());
+    clipBalanceParam = parameters.getRawParameterValue (clipBalanceId.getParamID());
+    clipKneeParam = parameters.getRawParameterValue (clipKneeId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -142,6 +155,8 @@ LimiterChain::Settings KeelProcessor::readSettings() const noexcept
     settings.midWeight = juce::Decibels::decibelsToGain (static_cast<double> (midWeightParam->load()), -1000.0);
     settings.highWeight = juce::Decibels::decibelsToGain (static_cast<double> (highWeightParam->load()), -1000.0);
     settings.msLink = msLinkParam->load() / 100.0;
+    settings.clipBalance = clipBalanceParam->load() / 100.0;
+    settings.clipKnee = clipKneeParam->load() / 100.0;
     return settings;
 }
 

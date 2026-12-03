@@ -1,6 +1,7 @@
 # The DSP engine: no JUCE, no allocation, locks or I/O on the audio path.
 add_library(keel_engine STATIC
     BandSplitter.cpp
+    Clipper.cpp
     LimiterChain.cpp
     LoudnessMeter.cpp
     Oversampler.cpp
