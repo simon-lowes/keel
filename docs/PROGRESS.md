@@ -7,5 +7,5 @@
 - [x] M4 Frequency-aware detection, stereo/M-S link
 - [x] M5 Clipper with ADAA
 - [x] M6 UI
-- [ ] M7 Dither, styles, state, measurement report
+- [x] M7 Dither, styles, state, measurement report
 - [ ] M8 Tuning, packaging, beta

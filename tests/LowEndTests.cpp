@@ -2,6 +2,7 @@
 #include "LimiterChain.h"
 #include "PeakLimiter.h"
 #include "SlowStage.h"
+#include "Measurements.h"
 #include "TestSignals.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -10,62 +11,11 @@
 #include <cmath>
 #include <numbers>
 
+using keel::test::makeSine;
+using keel::test::thdPlusNoiseDb;
+
 namespace
 {
-    keel::test::Buffer makeSine (int channels, int samples, double sampleRate, double frequency, double amplitude)
-    {
-        auto buffer = keel::test::makeBuffer (channels, samples);
-        for (auto& channel : buffer)
-            for (int n = 0; n < samples; ++n)
-                channel[static_cast<std::size_t> (n)] = static_cast<float> (amplitude * std::sin (2.0 * std::numbers::pi * frequency * n / sampleRate));
-        return buffer;
-    }
-
-    /** THD+N in dB: everything that isn't the fundamental (a least-squares fit of
-        sine, cosine and DC at the known frequency), relative to the fundamental. */
-    double thdPlusNoiseDb (const std::vector<float>& signal, std::size_t from, double sampleRate, double frequency)
-    {
-        double ss = 0, sc = 0, cc = 0, s1 = 0, c1 = 0, n = 0, ys = 0, yc = 0, y1 = 0;
-        for (std::size_t i = from; i < signal.size(); ++i)
-        {
-            const double w = 2.0 * std::numbers::pi * frequency * static_cast<double> (i) / sampleRate;
-            const double s = std::sin (w), c = std::cos (w), y = signal[i];
-            ss += s * s; sc += s * c; cc += c * c; s1 += s; c1 += c; n += 1;
-            ys += y * s; yc += y * c; y1 += y;
-        }
-
-        // Solve the 3x3 normal equations (Cramer's rule).
-        const double m[3][3] = { { ss, sc, s1 }, { sc, cc, c1 }, { s1, c1, n } };
-        const double r[3] = { ys, yc, y1 };
-        auto det = [] (const double a[3][3])
-        {
-            return a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-                 - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-                 + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-        };
-        const double d = det (m);
-        double coefficients[3];
-        for (int k = 0; k < 3; ++k)
-        {
-            double mk[3][3];
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    mk[i][j] = j == k ? r[i] : m[i][j];
-            coefficients[k] = det (mk) / d;
-        }
-
-        double fundamental = 0, residual = 0;
-        for (std::size_t i = from; i < signal.size(); ++i)
-        {
-            const double w = 2.0 * std::numbers::pi * frequency * static_cast<double> (i) / sampleRate;
-            const double fit = coefficients[0] * std::sin (w) + coefficients[1] * std::cos (w);
-            fundamental += fit * fit;
-            const double e = signal[i] - fit - coefficients[2];
-            residual += e * e;
-        }
-        return 10.0 * std::log10 (residual / fundamental);
-    }
-
     keel::LimiterChain::Settings chainSettings (double lowEndHold, int oversampling)
     {
         keel::LimiterChain::Settings s;

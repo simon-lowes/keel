@@ -41,6 +41,10 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
 
+    /** Written into saved state; bump when the state's layout changes (parameter
+        values themselves are always read by ID, so adding parameters needs no bump). */
+    static constexpr int stateVersion = 1;
+
     /** Fixed look-ahead, so latency never changes while playing. */
     static constexpr double lookaheadSeconds = 0.005;
     static constexpr double maxHoldSeconds = 0.1;
@@ -112,6 +116,8 @@ private:
     std::atomic<float>* listenParam = nullptr;
     std::atomic<float>* previewParam = nullptr;
     std::atomic<float>* previewTargetParam = nullptr;
+    std::atomic<float>* ditherParam = nullptr;
+    std::atomic<float>* ditherShapingParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

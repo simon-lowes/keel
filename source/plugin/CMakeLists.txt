@@ -21,7 +21,8 @@ juce_add_plugin(Keel
 target_sources(Keel PRIVATE
     LookAndFeel.cpp
     PluginEditor.cpp
-    PluginProcessor.cpp)
+    PluginProcessor.cpp
+    Styles.cpp)
 
 target_compile_definitions(Keel PUBLIC
     JUCE_WEB_BROWSER=0

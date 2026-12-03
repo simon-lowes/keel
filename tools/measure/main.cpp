@@ -1,0 +1,395 @@
+// Keel's published measurements: runs the engine through the checks in
+// docs/PLAN.md ("Testing") and writes them as Markdown. Exits non-zero if a
+// guarantee fails, so CI can't publish a broken report.
+//
+//   keel_measure [output.md] [quick]
+
+#include "LimiterChain.h"
+#include "LoudnessMeter.h"
+#include "Measurements.h"
+#include "TestSignals.h"
+#include "TruePeakInterpolator.h"
+
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+namespace
+{
+    using keel::LimiterChain;
+    using keel::test::Buffer;
+
+    bool failed = false;
+    std::ostringstream out;
+
+    std::string fixed (double value, int places)
+    {
+        char text[64];
+        std::snprintf (text, sizeof (text), "%.*f", places, value);
+        std::string s (text);
+        if (s.rfind ("-", 0) == 0)
+            s = "−" + s.substr (1); // a real minus sign
+        if (s == "−0" || s == "−0.0" || s == "−0.00" || s == "−0.000")
+            s = s.substr (3);
+        return s;
+    }
+
+    std::string db (double linear, int places = 2)
+    {
+        return linear > 0.0 ? fixed (20.0 * std::log10 (linear), places) : "−∞";
+    }
+
+    void check (bool ok, const std::string& what)
+    {
+        if (! ok)
+        {
+            failed = true;
+            std::cerr << "FAILED: " << what << "\n";
+        }
+    }
+
+    float truePeakOf (const Buffer& buffer, int factor)
+    {
+        keel::TruePeakInterpolator reference;
+        reference.prepare (static_cast<int> (buffer.size()), factor, keel::TruePeakStage::tapsPerPhase, keel::TruePeakStage::attenuationDb);
+        float peak = 0.0f;
+        for (std::size_t ch = 0; ch < buffer.size(); ++ch)
+        {
+            for (float s : buffer[ch])
+                peak = std::max (peak, reference.push (static_cast<int> (ch), s));
+            for (int n = 0; n < keel::TruePeakStage::tapsPerPhase; ++n)
+                peak = std::max (peak, reference.push (static_cast<int> (ch), 0.0f));
+        }
+        return peak;
+    }
+
+    LimiterChain::Settings mode (int oversampling, int truePeak)
+    {
+        LimiterChain::Settings s;
+        s.ceiling = std::pow (10.0, -1.0 / 20.0);
+        s.oversampling = oversampling;
+        s.truePeak = truePeak > 0;
+        s.truePeakFactor = truePeak > 0 ? truePeak : 8;
+        return s;
+    }
+
+    std::string modeName (const LimiterChain::Settings& s)
+    {
+        std::string name = s.oversampling > 1 ? std::to_string (s.oversampling) + "× oversampling" : "No oversampling";
+        name += s.truePeak ? ", true peak " + std::to_string (s.truePeakFactor) + "×" : ", sample peak";
+        if (s.ditherBits > 0)
+            name += ", " + std::to_string (s.ditherBits) + "-bit dither";
+        return name;
+    }
+
+    //==========================================================================
+    void ceilingSection (double seconds)
+    {
+        out << "## Ceiling\n\n"
+            << "Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up to +30 dB over full scale) "
+            << "at 44.1 kHz, " << fixed (seconds, 0) << " s per mode, ceiling −1 dB. Peaks are relative to the ceiling; "
+            << "true peak is measured on a 32× grid, finer than any detector Keel uses. An over is any value above the ceiling "
+            << "(true peak: by more than 0.0001 dB, the reference interpolator's own accuracy).\n\n"
+            << "| Mode | Max sample peak (dB) | Sample overs | Max true peak (dB) | True-peak overs |\n|---|---|---|---|---|\n";
+
+        std::vector<LimiterChain::Settings> modes;
+        for (int os : { 1, 2, 4, 8, 16 })
+            for (int tp : { 0, 4, 8, 16 })
+                modes.push_back (mode (os, tp));
+        for (int bits : { 16, 24 })
+        {
+            auto s = mode (4, 8);
+            s.ditherBits = bits;
+            s.ditherShaping = true;
+            modes.push_back (s);
+        }
+
+        const double sampleRate = 44100.0;
+        for (const auto& s : modes)
+        {
+            LimiterChain chain;
+            chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+            chain.setSettings (s);
+
+            std::mt19937 random (static_cast<unsigned> (s.oversampling * 131 + s.truePeakFactor * 7 + s.truePeak + s.ditherBits));
+            auto buffer = keel::test::makeTorture (2, static_cast<int> (seconds * sampleRate), sampleRate, random);
+            keel::test::appendSilence (buffer, 4000);
+            keel::test::runInBlocks (chain, buffer, random, 1024);
+
+            const auto ceiling = static_cast<float> (s.ceiling);
+            long overs = 0;
+            float peak = 0.0f;
+            for (const auto& channel : buffer)
+                for (float v : channel)
+                {
+                    peak = std::max (peak, std::abs (v));
+                    overs += std::abs (v) > ceiling ? 1 : 0;
+                }
+
+            out << "| " << modeName (s) << " | " << db (peak / ceiling, 3) << " | " << overs << " | ";
+            check (overs == 0, "sample overs in " + modeName (s));
+
+            if (s.truePeak)
+            {
+                // Count true-peak overs on the 32x grid.
+                keel::TruePeakInterpolator reference;
+                reference.prepare (2, 32, keel::TruePeakStage::tapsPerPhase, keel::TruePeakStage::attenuationDb);
+                long tpOvers = 0;
+                float tp = 0.0f;
+                float grid[32];
+                for (std::size_t ch = 0; ch < 2; ++ch)
+                    for (float v : buffer[ch])
+                    {
+                        reference.push (static_cast<int> (ch), v, grid);
+                        for (float g : grid)
+                        {
+                            tp = std::max (tp, std::abs (g));
+                            tpOvers += std::abs (g) > ceiling * 1.0000115f ? 1 : 0;
+                        }
+                    }
+                out << db (tp / ceiling, 3) << " | " << tpOvers << " |\n";
+                check (tpOvers == 0, "true-peak overs in " + modeName (s));
+            }
+            else
+            {
+                out << "(" << db (truePeakOf (buffer, 32) / ceiling, 2) << ", not guaranteed) | n/a |\n";
+            }
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    void latencySection()
+    {
+        out << "## Latency and null\n\n"
+            << "Noise 6 dB under the ceiling (so nothing is limited). *Measured* is the delay at which output best matches "
+            << "input; the null is the largest difference there. Keel reports the measured figure to the host exactly.\n\n"
+            << "| Mode | Reported (samples) | Measured (samples) | At 44.1 kHz | At 96 kHz | Null (dBFS) |\n|---|---|---|---|---|---|\n";
+
+        for (int os : { 1, 2, 4, 8, 16 })
+            for (int tp : { 0, 8 })
+            {
+                const auto s = mode (os, tp);
+                const double sampleRate = 44100.0;
+                LimiterChain chain;
+                chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+                chain.setSettings (s);
+
+                std::mt19937 random (17);
+                auto input = keel::test::makeBandLimited (2, 30000, sampleRate, 15000.0, 0.5 * s.ceiling, random);
+                auto output = input;
+                keel::test::appendSilence (output, 3000);
+                keel::test::runInBlocks (chain, output, random, 777);
+
+                const int reported = chain.getLatencySamples();
+                int best = 0;
+                double bestError = 1.0e30;
+                for (int d = 0; d < reported + 200; ++d)
+                {
+                    double worst = 0.0;
+                    for (std::size_t ch = 0; ch < 2; ++ch)
+                        for (std::size_t n = 2000; n + 2000 < input[ch].size(); ++n) // away from both ends, where filters see the edges
+                            worst = std::max (worst, static_cast<double> (std::abs (output[ch][n + static_cast<std::size_t> (d)] - input[ch][n])));
+                    if (worst < bestError)
+                    {
+                        bestError = worst;
+                        best = d;
+                    }
+                }
+
+                LimiterChain at96;
+                at96.prepare (96000.0, 2, 512, 0.005, 0.1);
+                at96.setSettings (s);
+
+                out << "| " << modeName (s) << " | " << reported << " | " << best << " | "
+                    << fixed (1000.0 * reported / sampleRate, 2) << " ms | " << fixed (1000.0 * at96.getLatencySamples() / 96000.0, 2)
+                    << " ms | " << db (bestError, 1) << " |\n";
+                check (best == reported, "latency mismatch in " + modeName (s));
+                check (bestError < std::pow (10.0, -120.0 / 20.0), "null above −120 dBFS in " + modeName (s));
+            }
+        out << "\n";
+    }
+
+    //==========================================================================
+    double limitedThd (double frequency, double lowEndHold)
+    {
+        const double sampleRate = 48000.0;
+        auto s = mode (1, 0);
+        s.ceiling = 0.89;
+        s.lowEndHold = lowEndHold;
+        LimiterChain chain;
+        chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+        chain.setSettings (s);
+
+        auto buffer = keel::test::makeSine (2, static_cast<int> (sampleRate * 3), sampleRate, frequency, 0.89 * 2.0);
+        std::mt19937 random (5);
+        keel::test::runInBlocks (chain, buffer, random, 512);
+        return keel::test::thdPlusNoiseDb (buffer[0], static_cast<std::size_t> (sampleRate * 2), sampleRate, frequency);
+    }
+
+    void lowEndSection()
+    {
+        out << "## Low-end hold\n\n"
+            << "THD+N of a sine driven 6 dB into the limiter (48 kHz, no oversampling, defaults otherwise), "
+            << "steady state. Low-end hold keeps the gain still across each bass cycle instead of bending the waveform.\n\n"
+            << "| Frequency | Hold off | Hold on (default) | Improvement |\n|---|---|---|---|\n";
+        for (double f : { 40.0, 80.0, 160.0, 1000.0 })
+        {
+            const double off = limitedThd (f, 0.0), on = limitedThd (f, 1.0);
+            out << "| " << fixed (f, 0) << " Hz | " << fixed (off, 1) << " dB | " << fixed (on, 1) << " dB | " << fixed (off - on, 1) << " dB |\n";
+            if (f <= 80.0)
+                check (on < off - 20.0, "low-end hold improvement at " + fixed (f, 0) + " Hz");
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    void clipperSection()
+    {
+        out << "## Clipper aliasing\n\n"
+            << "A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, "
+            << "relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. "
+            << "Keel uses second-order ADAA.\n\n"
+            << "| Oversampling | Plain clip | ADAA order 1 | ADAA order 2 |\n|---|---|---|---|\n";
+        const double amplitude = 2.0;
+        for (int factor : { 1, 2, 4, 8, 16 })
+        {
+            const double plain = keel::test::aliasingDb (0, factor, 0.0, keel::test::testBin, amplitude);
+            const double first = keel::test::aliasingDb (1, factor, 0.0, keel::test::testBin, amplitude);
+            const double second = keel::test::aliasingDb (2, factor, 0.0, keel::test::testBin, amplitude);
+            out << "| " << factor << "× | " << fixed (plain, 1) << " dB | " << fixed (first, 1) << " dB | " << fixed (second, 1) << " dB |\n";
+            check (first < plain && second < first, "ADAA ordering at " + std::to_string (factor) + "×");
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    struct Segment
+    {
+        double seconds, dbfs;
+    };
+
+    keel::LoudnessMeter meterTones (const std::vector<Segment>& segments, double frequency = 1000.0)
+    {
+        const double sampleRate = 48000.0;
+        keel::LoudnessMeter meter;
+        meter.prepare (sampleRate, 2);
+        std::vector<float> left (4800), right (4800);
+        float* p[] = { left.data(), right.data() };
+        long n = 0;
+        for (const auto& seg : segments)
+        {
+            const double amplitude = std::pow (10.0, seg.dbfs / 20.0);
+            for (long done = 0; done < static_cast<long> (seg.seconds * sampleRate); done += 4800)
+            {
+                for (std::size_t i = 0; i < 4800; ++i, ++n)
+                    left[i] = right[i] = static_cast<float> (amplitude * std::sin (2.0 * std::numbers::pi * frequency * static_cast<double> (n) / sampleRate));
+                meter.process (p, 2, 4800);
+            }
+        }
+        return meter;
+    }
+
+    void meterRow (const std::string& name, double measured, double expected, double tolerance, const std::string& unit)
+    {
+        const bool ok = std::abs (measured - expected) <= tolerance;
+        out << "| " << name << " | " << fixed (expected, 2) << " " << unit << " | " << fixed (measured, 2) << " " << unit
+            << " | ±" << fixed (tolerance, 1) << " | " << (ok ? "pass" : "**fail**") << " |\n";
+        check (ok, "meter: " + name);
+    }
+
+    void meterSection()
+    {
+        out << "## Meters (EBU Tech 3341 and 3342)\n\n"
+            << "Test signals from the EBU's published cases, generated here at 48 kHz, stereo.\n\n"
+            << "| Signal | Expected | Measured | Tolerance | Result |\n|---|---|---|---|---|\n";
+
+        auto a = meterTones ({ { 20.0, -23.0 } });
+        meterRow ("1 kHz at −23 dBFS: momentary", a.getMomentary(), -23.0, 0.1, "LUFS");
+        meterRow ("1 kHz at −23 dBFS: short-term", a.getShortTerm(), -23.0, 0.1, "LUFS");
+        meterRow ("1 kHz at −23 dBFS: integrated", a.getIntegrated(), -23.0, 0.1, "LUFS");
+        auto b = meterTones ({ { 20.0, -33.0 } });
+        meterRow ("1 kHz at −33 dBFS: integrated", b.getIntegrated(), -33.0, 0.1, "LUFS");
+        auto c = meterTones ({ { 10.0, -36.0 }, { 60.0, -23.0 }, { 10.0, -36.0 } });
+        meterRow ("−36 / −23 / −36 dBFS, 10 / 60 / 10 s: integrated (gating)", c.getIntegrated(), -23.0, 0.1, "LUFS");
+        auto d = meterTones ({ { 20.0, -20.0 }, { 20.0, -30.0 } });
+        meterRow ("−20 then −30 dBFS, 20 s each: loudness range", d.getLoudnessRange(), 10.0, 1.0, "LU");
+        auto e = meterTones ({ { 20.0, -20.0 }, { 20.0, -15.0 } });
+        meterRow ("−20 then −15 dBFS, 20 s each: loudness range", e.getLoudnessRange(), 5.0, 1.0, "LU");
+
+        // True peak: a quarter-rate sine sampled at 45 degrees peaks halfway between samples.
+        {
+            keel::LoudnessMeter meter;
+            meter.prepare (48000.0, 1);
+            std::vector<float> x (48000);
+            for (std::size_t n = 0; n < x.size(); ++n)
+                x[n] = static_cast<float> (0.5 * std::sin (std::numbers::pi * 0.5 * static_cast<double> (n) + std::numbers::pi * 0.25));
+            const float* p[] = { x.data() };
+            meter.process (p, 1, static_cast<int> (x.size()));
+            meterRow ("12 kHz sine, samples at −9.03 dBFS, peaks at −6.02: true peak", meter.getTruePeakDb(), -6.02, 0.2, "dBTP");
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    void ditherSection()
+    {
+        out << "## Dither\n\n"
+            << "Noise floor on digital silence (RMS, unweighted, 48 kHz). TPDF dither plus rounding is half an LSB RMS in theory.\n\n"
+            << "| Word length | Shaping | Measured | Theory (flat) |\n|---|---|---|---|\n";
+        for (int bits : { 16, 24 })
+            for (bool shaping : { false, true })
+            {
+                keel::Dither dither;
+                dither.setBits (bits);
+                dither.setShaping (shaping);
+                std::vector<float> x (480000, 0.0f);
+                float* p[] = { x.data() };
+                dither.process (p, 1, static_cast<int> (x.size()), 1.0);
+                double sum = 0.0;
+                for (float v : x)
+                    sum += static_cast<double> (v) * v;
+                const double rms = std::sqrt (sum / static_cast<double> (x.size()));
+                const double theory = 0.5 * keel::Dither::lsbFor (bits);
+                out << "| " << bits << "-bit | " << (shaping ? "on" : "off") << " | " << db (rms, 1) << " dBFS | " << db (theory, 1) << " dBFS |\n";
+                if (! shaping)
+                    check (std::abs (20.0 * std::log10 (rms / theory)) < 0.3, "dither noise level at " + std::to_string (bits) + " bits");
+            }
+        out << "\n";
+    }
+}
+
+int main (int argc, char** argv)
+{
+    const std::string path = argc > 1 ? argv[1] : "";
+    const bool quick = argc > 2 && std::string (argv[2]) == "quick";
+
+    char date[32];
+    const std::time_t now = std::time (nullptr);
+    std::strftime (date, sizeof (date), "%Y-%m-%d", std::gmtime (&now));
+
+    out << "# Keel measurements\n\n"
+        << "Generated by `tools/measure` on " << date << " from the engine itself; CI regenerates this on every build "
+        << "and fails if a guarantee does not hold. Every figure here is measured, not claimed.\n\n";
+
+    ceilingSection (quick ? 2.0 : 20.0);
+    latencySection();
+    lowEndSection();
+    clipperSection();
+    meterSection();
+    ditherSection();
+
+    out << "Result: " << (failed ? "**some checks failed**" : "all checks passed") << ".\n";
+
+    std::cout << out.str();
+    if (! path.empty())
+    {
+        std::ofstream file (path);
+        file << out.str();
+    }
+    return failed ? 1 : 0;
+}

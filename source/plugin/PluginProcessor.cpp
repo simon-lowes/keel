@@ -33,10 +33,13 @@ namespace
     const juce::ParameterID listenId { ids::listen, 1 };
     const juce::ParameterID previewId { ids::preview, 1 };
     const juce::ParameterID previewTargetId { ids::previewTarget, 1 };
+    const juce::ParameterID ditherId { ids::dither, 1 };
+    const juce::ParameterID ditherShapingId { ids::ditherShaping, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
     constexpr int truePeakGrids[] = { 4, 8, 16 };
+    constexpr int ditherWordLengths[] = { 0, 24, 20, 16 };
     constexpr double previewTargets[] = { -14.0, -14.0, -16.0 }; // Off, -14, -16; Custom reads its own control
 
     float toDisplay (double value, float floor) noexcept
@@ -121,6 +124,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
                                                               juce::StringArray { "Off", "-14 LUFS", "-16 LUFS", "Custom" }, 0));
     layout.add (std::make_unique<Float> (previewTargetId, "Preview Target", juce::NormalisableRange<float> { -24.0f, -6.0f, 0.1f }, -14.0f,
                                          Attributes().withLabel ("LUFS")));
+
+    // M7. Dither at the very end, off by default.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (ditherId, "Dither",
+                                                              juce::StringArray { "No dither", "Dither 24-bit", "Dither 20-bit", "Dither 16-bit" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (ditherShapingId, "Noise Shaping", false));
     return layout;
 }
 
@@ -155,6 +163,8 @@ KeelProcessor::KeelProcessor()
     listenParam = parameters.getRawParameterValue (listenId.getParamID());
     previewParam = parameters.getRawParameterValue (previewId.getParamID());
     previewTargetParam = parameters.getRawParameterValue (previewTargetId.getParamID());
+    ditherParam = parameters.getRawParameterValue (ditherId.getParamID());
+    ditherShapingParam = parameters.getRawParameterValue (ditherShapingId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -186,6 +196,8 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.msLink = msLinkParam->load() / 100.0;
     settings.clipBalance = clipBalanceParam->load() / 100.0;
     settings.clipKnee = clipKneeParam->load() / 100.0;
+    settings.ditherBits = ditherWordLengths[juce::jlimit (0, 3, juce::roundToInt (ditherParam->load()))];
+    settings.ditherShaping = ditherShapingParam->load() > 0.5f;
     return settings;
 }
 
@@ -326,7 +338,9 @@ juce::AudioProcessorEditor* KeelProcessor::createEditor()
 
 void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = parameters.copyState().createXml())
+    auto state = parameters.copyState();
+    state.setProperty ("stateVersion", stateVersion, nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 

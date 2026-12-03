@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Clipper.h"
+#include "Dither.h"
 #include "Oversampler.h"
 #include "PeakLimiter.h"
 #include "SlowStage.h"
@@ -13,7 +14,7 @@ namespace keel
 {
 
 /** The whole limiter: slow stage, oversample, clipper, fast peak stage,
-    downsample, safety stage.
+    downsample, safety stage, optional dither.
 
     The slow stage rides the level gently at the base rate (no latency), then the
     fast stage catches whatever peaks remain.
@@ -72,7 +73,19 @@ public:
         double clipBalance = 0.0; // 0..1
         double clipKnee = 0.0;    // 0 hard .. 1 soft
         int clipOrder = 2;        // ADAA order: 2 (default) or 1 (0: plain, for measurement only)
+
+        // Dither to a word length at the very end. 0: off (the default).
+        int ditherBits = 0;
+        bool ditherShaping = false;
     };
+
+    /** How far under the ceiling the limiter aims when dither is on, in LSBs:
+        dither moves a sample at most Dither::deviationLsb, so this leaves room
+        for that and for the peaks it adds between samples. */
+    static constexpr double ditherMarginLsb = 8.0;
+
+    /** The level the limiting stages aim for (the ceiling, less room for dither). */
+    static double limitTargetFor (const Settings& s) noexcept;
 
     static constexpr double clipRangeDb = 12.0;
 
@@ -117,6 +130,7 @@ private:
     SlowStage slowStage;
     Clipper clipper;
     bool clipperOn = false;
+    Dither dither;
     Oversampler oversampler;
     std::array<PeakLimiter, 5> peakStages;     // one per oversampling factor
     std::array<TruePeakStage, 4> safetyStages; // one per detector factor

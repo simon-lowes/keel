@@ -30,4 +30,8 @@ namespace keel::ids
     inline constexpr const char* listen = "listen";
     inline constexpr const char* preview = "preview";
     inline constexpr const char* previewTarget = "previewTarget";
+
+    // M7: dither.
+    inline constexpr const char* dither = "dither";
+    inline constexpr const char* ditherShaping = "ditherShaping";
 } // namespace keel::ids

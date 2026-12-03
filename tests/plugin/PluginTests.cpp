@@ -255,3 +255,105 @@ TEST_CASE ("Interface snapshot (run by hand: writes keel-editor.png)", "[.snapsh
     juce::FileOutputStream stream (file);
     juce::PNGImageFormat().writeImageToStream (image, stream);
 }
+
+//==============================================================================
+// M7: styles, dither, state.
+
+#include "Styles.h"
+
+TEST_CASE ("Styles stay inside the controls' ranges and each explains itself", "[plugin][styles]")
+{
+    keel::KeelProcessor processor;
+    REQUIRE (keel::styles().size() >= 4);
+    for (const auto& style : keel::styles())
+    {
+        INFO (style.name);
+        CHECK (style.explanation.isNotEmpty());
+        CHECK (style.values.size() == keel::styleParameterIds().size());
+        for (const auto& [id, v] : style.values)
+        {
+            const auto range = processor.parameters.getParameterRange (id);
+            INFO (id);
+            CHECK (v >= range.start);
+            CHECK (v <= range.end);
+        }
+    }
+
+    // A fresh instance is the first style, so the default sound has a name.
+    CHECK (keel::matchingStyle (processor.parameters) == keel::styles().front().name);
+}
+
+TEST_CASE ("Choosing a style sets its controls and the interface shows it", "[plugin][styles]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+    set (processor, keel::ids::punchDensity, 50.0f);
+    set (processor, keel::ids::ceiling, -0.3f);
+
+    editor.refresh();
+    CHECK (editor.styleBox().getSelectedItemIndex() == -1); // moved a macro: Custom
+    CHECK (editor.styleText().startsWith ("Custom"));
+
+    editor.styleBox().setSelectedItemIndex (2, juce::sendNotificationSync); // as the user picks it
+    const auto& punch = keel::styles()[2];
+    CHECK (keel::matchingStyle (processor.parameters) == punch.name);
+    CHECK (value (processor, keel::ids::punchDensity) == 0.0f); // macros back to neutral
+    CHECK_THAT (value (processor, keel::ids::ceiling), WithinAbs (-0.3, 1.0e-4)); // left alone
+    editor.refresh();
+    CHECK (editor.styleText() == punch.explanation);
+}
+
+TEST_CASE ("Every parameter is automatable and survives save and restore", "[plugin][state]")
+{
+    keel::KeelProcessor source;
+    juce::Random random (42);
+    for (auto* parameter : source.getParameters())
+    {
+        CHECK (parameter->isAutomatable());
+        parameter->setValueNotifyingHost (random.nextFloat());
+    }
+
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+
+    keel::KeelProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+
+    const auto& a = source.getParameters();
+    const auto& b = restored.getParameters();
+    REQUIRE (a.size() == b.size());
+    for (int i = 0; i < a.size(); ++i)
+    {
+        INFO (dynamic_cast<juce::AudioProcessorParameterWithID*> (a[i])->getParameterID());
+        if (a[i]->isDiscrete())
+            CHECK (b[i]->getCurrentValueAsText() == a[i]->getCurrentValueAsText());
+        else
+            CHECK_THAT (b[i]->getValue(), WithinAbs (a[i]->getValue(), 1.0e-6));
+    }
+
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    CHECK (xml->getIntAttribute ("stateVersion") == keel::KeelProcessor::stateVersion);
+}
+
+TEST_CASE ("Dither in the plug-in lands on the 16-bit grid under the ceiling", "[plugin][dither]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::dither, 3.0f); // 16-bit
+    set (processor, keel::ids::input, 12.0f);
+    prepare (processor);
+    const float peak = play (processor, 1.0, 0.5f);
+    CHECK (peak <= juce::Decibels::decibelsToGain (-1.0f));
+
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 512; ++i)
+        for (int ch = 0; ch < 2; ++ch)
+            buffer.setSample (ch, i, 0.3f * std::sin (0.01f * static_cast<float> (i)));
+    processor.processBlock (buffer, midi);
+    for (int i = 0; i < 512; ++i)
+    {
+        const double steps = buffer.getSample (0, i) * 32768.0;
+        REQUIRE (std::abs (steps - std::round (steps)) < 1.0e-3);
+    }
+}

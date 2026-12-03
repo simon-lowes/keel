@@ -70,6 +70,8 @@ namespace keel
         juce::String latencyText() const { return latency.getText(); }
         juce::TextButton& listenButton (int mode) noexcept { return listenButtons[static_cast<std::size_t> (mode)]; }
         GainReductionHistory& history() noexcept { return grHistory; }
+        juce::ComboBox& styleBox() noexcept { return style; }
+        juce::String styleText() const { return styleExplanation.getText(); }
 
         /** Updates meters, markers and status now (the timer does it 30 times a second). */
         void refresh() { timerCallback(); }
@@ -83,6 +85,7 @@ namespace keel
         void addCombo (juce::ComboBox&, const char* id, std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>&);
         void setListenMode (int mode);
         void updateEffectiveMarkers();
+        void updateStyleBox();
         void layoutKnobRow (juce::Rectangle<int> area, const std::vector<juce::String>& ids);
 
         KeelProcessor& processor;
@@ -97,8 +100,11 @@ namespace keel
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> previewAttachment, oversamplingAttachment, gridAttachment;
         juce::Slider previewTarget { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
-        juce::ToggleButton truePeak { "True peak" };
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment;
+        juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment;
+        juce::ComboBox dither, style;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment;
+        juce::Label styleExplanation;
         juce::TextButton advancedButton { "Advanced" }, resetButton { "Reset" };
         juce::Label latency, listenStatus, warning, help;
         GainReductionHistory grHistory;
