@@ -14,6 +14,9 @@ namespace
     const juce::ParameterID oversamplingId { "oversampling", 1 };
     const juce::ParameterID truePeakId { "truePeak", 1 };
     const juce::ParameterID truePeakGridId { "truePeakGrid", 1 };
+    const juce::ParameterID lowEndHoldId { "lowEndHold", 1 };
+    const juce::ParameterID releaseAdaptId { "releaseAdapt", 1 };
+    const juce::ParameterID rideId { "ride", 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
@@ -53,6 +56,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     layout.add (std::make_unique<juce::AudioParameterBool> (truePeakId, "True Peak", true));
     layout.add (std::make_unique<juce::AudioParameterChoice> (truePeakGridId, "True Peak Detection",
                                                               juce::StringArray { "4x + margin", "8x", "16x" }, 1));
+    // Hold the gain flat across this much of a bass cycle while bass dominates.
+    layout.add (std::make_unique<Float> (lowEndHoldId, "Low-end Hold", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 100.0f,
+                                         Attributes().withLabel ("%")));
+    // How much long, deep limiting slows the release (0: fixed release).
+    layout.add (std::make_unique<Float> (releaseAdaptId, "Release Adapt", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 50.0f,
+                                         Attributes().withLabel ("%")));
+    // Share of the work a slow, gentle gain ride takes before the peak stage.
+    layout.add (std::make_unique<Float> (rideId, "Ride", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 0.0f,
+                                         Attributes().withLabel ("%")));
     return layout;
 }
 
@@ -70,6 +82,9 @@ KeelProcessor::KeelProcessor()
     oversamplingParam = parameters.getRawParameterValue (oversamplingId.getParamID());
     truePeakParam = parameters.getRawParameterValue (truePeakId.getParamID());
     truePeakGridParam = parameters.getRawParameterValue (truePeakGridId.getParamID());
+    lowEndHoldParam = parameters.getRawParameterValue (lowEndHoldId.getParamID());
+    releaseAdaptParam = parameters.getRawParameterValue (releaseAdaptId.getParamID());
+    rideParam = parameters.getRawParameterValue (rideId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -90,6 +105,9 @@ LimiterChain::Settings KeelProcessor::readSettings() const noexcept
     settings.oversampling = oversamplingFactors[juce::jlimit (0, 4, juce::roundToInt (oversamplingParam->load()))];
     settings.truePeak = truePeakParam->load() > 0.5f;
     settings.truePeakFactor = truePeakGrids[juce::jlimit (0, 2, juce::roundToInt (truePeakGridParam->load()))];
+    settings.lowEndHold = lowEndHoldParam->load() / 100.0;
+    settings.releaseAdaptivity = releaseAdaptParam->load() / 100.0;
+    settings.ride = rideParam->load() / 100.0;
     return settings;
 }
 

@@ -44,9 +44,11 @@ licence triage).
 
 ## DSP architecture (engine is JUCE-free, real-time safe)
 
-Signal flow: input gain → optional DC filter → oversample (if on) → clipper
-(optional, ADAA) → slow stage → fast stage → downsample → true-peak safety
-stage → ceiling → dither (optional).
+Signal flow: input gain → optional DC filter → slow stage → oversample (if on)
+→ clipper (optional, ADAA) → fast stage → downsample → true-peak safety stage →
+ceiling → dither (optional). (The slow stage runs at the base rate: its gain
+moves far too slowly to need oversampling. Placement relative to the clipper
+is revisited in M5.)
 
 - **Fast stage (transients).** Required gain g[n] = min(1, ceiling/|x[n]|) from
   a stereo-linked detector → exact sliding-window minimum over L+1 samples

@@ -44,10 +44,14 @@ public:
     /** Gain the stage aims below the ceiling for a detector factor (1 for 1x). */
     static double marginFor (int detectFactor) noexcept;
 
-    void prepare (double sampleRate, int numChannels, int maxBlockSize, int detectFactor);
+    void prepare (double sampleRate, int numChannels, int maxBlockSize, int detectFactor, double maxHoldSeconds = 0.0);
     void reset() noexcept;
 
     void setCeiling (double linearCeiling) noexcept;
+
+    /** Low-end hold for this stage's own limiter (0..1, see PeakLimiter), so
+        whatever little it catches on bass it doesn't catch cycle by cycle. */
+    void setLowEndHold (double amount) noexcept;
 
     int getDetectFactor() const noexcept { return factor; }
     int getLatencySamples() const noexcept;
@@ -60,7 +64,9 @@ public:
 private:
     int factor = 1, channelCount = 1, maxBlock = 1;
     int detectorDelay = 0, spread = 0, delayLength = 0, delayWrite = 0;
-    double margin = 1.0, ceiling = 1.0;
+    double margin = 1.0, ceiling = 1.0, lowEndHold = 0.0;
+
+    void applyLimiterSettings() noexcept;
 
     TruePeakInterpolator detector;
     SlidingMinimum spreadMinimum;

@@ -33,6 +33,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     // the total latency is too.
     lookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
 
+    slowStage.prepare (sampleRate);
     oversampler.prepare (channelCount, maxBlock, maxOversampling);
 
     for (int i = 0; i < static_cast<int> (peakStages.size()); ++i)
@@ -44,13 +45,14 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
 
     constexpr std::array<int, 4> detectorFactors { 1, 4, 8, 16 };
     for (std::size_t i = 0; i < safetyStages.size(); ++i)
-        safetyStages[i].prepare (sampleRate, channelCount, maxBlock, detectorFactors[i]);
+        safetyStages[i].prepare (sampleRate, channelCount, maxBlock, detectorFactors[i], maxHoldSeconds);
 
     applySettings (true);
 }
 
 void LimiterChain::reset() noexcept
 {
+    slowStage.reset();
     oversampler.reset();
     for (auto& s : peakStages)
         s.reset();
@@ -82,15 +84,29 @@ void LimiterChain::applySettings (bool structural) noexcept
             safety->reset();
     }
 
+    // The main stage aims where the safety stage would, so in steady state the
+    // safety stage has nothing to do (it's there for what slips through).
     PeakLimiter::Settings peakSettings;
-    peakSettings.ceiling = settings.ceiling;
+    peakSettings.ceiling = settings.ceiling * (safetyActive (settings) ? TruePeakStage::marginFor (safetyFactor (settings)) : 1.0);
     peakSettings.attackSeconds = settings.attackSeconds;
     peakSettings.holdSeconds = settings.holdSeconds;
     peakSettings.releaseSeconds = settings.releaseSeconds;
+    peakSettings.lowEndHold = settings.lowEndHold;
+    peakSettings.releaseAdaptivity = settings.releaseAdaptivity;
     peak->setSettings (peakSettings);
 
+    SlowStage::Settings slowSettings;
+    slowSettings.ceiling = settings.ceiling;
+    slowSettings.amount = settings.ride;
+    slowSettings.releaseSeconds = settings.rideReleaseSeconds;
+    slowSettings.releaseAdaptivity = settings.releaseAdaptivity;
+    slowStage.setSettings (slowSettings);
+
     if (safety != nullptr)
+    {
         safety->setCeiling (settings.ceiling);
+        safety->setLowEndHold (settings.lowEndHold);
+    }
 }
 
 int LimiterChain::latencyFor (const Settings& candidate) const noexcept
@@ -119,6 +135,8 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
         for (int ch = 0; ch < pointerCount; ++ch)
             pointers[ch] = channels[ch] + start;
 
+        slowStage.process (pointers, pointerCount, count);
+
         if (settings.oversampling > 1)
         {
             auto* const* up = oversampler.upsample (pointers, pointerCount, count);
@@ -137,7 +155,7 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
 
 float LimiterChain::getCurrentGain() const noexcept
 {
-    return peak != nullptr ? peak->getCurrentGain() : 1.0f;
+    return slowStage.getCurrentGain() * (peak != nullptr ? peak->getCurrentGain() : 1.0f);
 }
 
 std::uint64_t LimiterChain::getSafetyCatches() const noexcept

@@ -4,6 +4,7 @@ add_library(keel_engine STATIC
     LoudnessMeter.cpp
     Oversampler.cpp
     PeakLimiter.cpp
+    SlowStage.cpp
     TruePeakInterpolator.cpp
     TruePeakStage.cpp)
 
