@@ -48,7 +48,7 @@ Signal flow: input gain → optional DC filter → slow stage → oversample (if
 → clipper (optional, ADAA) → fast stage → downsample → true-peak safety stage →
 ceiling → dither (optional). (The slow stage runs at the base rate: its gain
 moves far too slowly to need oversampling. Placement relative to the clipper
-is revisited in M5.)
+stays before the clipper; see `docs/measurements/clipper-aliasing.md`.)
 
 - **Fast stage (transients).** Required gain g[n] = min(1, ceiling/|x[n]|) from
   a stereo-linked detector → exact sliding-window minimum over L+1 samples

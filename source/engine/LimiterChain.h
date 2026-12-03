@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Clipper.h"
 #include "Oversampler.h"
 #include "PeakLimiter.h"
 #include "SlowStage.h"
@@ -11,8 +12,8 @@
 namespace keel
 {
 
-/** The whole limiter: slow stage, oversample, fast peak stage, downsample,
-    safety stage.
+/** The whole limiter: slow stage, oversample, clipper, fast peak stage,
+    downsample, safety stage.
 
     The slow stage rides the level gently at the base rate (no latency), then the
     fast stage catches whatever peaks remain.
@@ -26,6 +27,13 @@ namespace keel
     stereo link shapes how the fast stage shares gain between channels. None of
     them filters the audio, so at zero gain reduction the chain still nulls. The
     safety stage stays linked: it only catches the little that gets past.
+
+    The clipper (off by default) shaves peaks before the fast stage, at the
+    oversampled rate, with ADAA. Clip balance sets its threshold: 0 switches it
+    off, 1 puts it right at the fast stage's target so the clipper takes all the
+    peak reduction and the limiter only tidies up; in between, the threshold
+    sits up to clipRangeDb above the target and the limiter takes the rest.
+    The clipper adds no latency and leaves anything below its knee untouched.
 
     Everything for every oversampling factor and detector is built in prepare(),
     so switching between them later allocates nothing. Latency is exact and
@@ -59,7 +67,17 @@ public:
         double midWeight = 1.0;
         double highWeight = 1.0;
         double msLink = 1.0;
+
+        // Clipper before the fast stage. 0 balance: off.
+        double clipBalance = 0.0; // 0..1
+        double clipKnee = 0.0;    // 0 hard .. 1 soft
+        int clipOrder = 2;        // ADAA order: 2 (default) or 1 (0: plain, for measurement only)
     };
+
+    static constexpr double clipRangeDb = 12.0;
+
+    /** The clipper's threshold for these settings relative to the fast stage's target (linear, >= 1). */
+    static double clipThresholdFor (const Settings& s) noexcept;
 
     static constexpr int maxOversampling = 16;
 
@@ -97,6 +115,8 @@ private:
 
     Settings settings;
     SlowStage slowStage;
+    Clipper clipper;
+    bool clipperOn = false;
     Oversampler oversampler;
     std::array<PeakLimiter, 5> peakStages;     // one per oversampling factor
     std::array<TruePeakStage, 4> safetyStages; // one per detector factor
