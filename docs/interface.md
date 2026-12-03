@@ -1,0 +1,43 @@
+# Interface (M6)
+
+## Layout
+
+- **Top bar:** what you hear (Output, Compare, Delta), the streaming preview
+  (Off, −14 LUFS, −16 LUFS, Custom) and the exact latency in samples and
+  milliseconds, as reported to the host.
+- **Main:** Input, Ceiling, True peak with its detection grid, oversampling,
+  and the three macros.
+- **Meters:** ten seconds of gain-reduction history; momentary, short-term
+  and integrated loudness, loudness range, true peak, current reduction and
+  the input's short-term loudness. They always show the real master, whatever
+  is being listened to. A warning appears when the true peak is above
+  −1 dBTP.
+- **Advanced:** every detailed control. Where a macro has moved one, a gold
+  arc runs from the control's own setting to where it now sits.
+- **Help bar:** a one-line explanation of whatever the mouse is over.
+
+## Macros (`source/engine/Macros.h`)
+
+Each is bipolar with 0 neutral; at 0 nothing changes, so earlier sessions
+sound the same. Macros offset the detailed settings rather than replacing
+them, so automation and sessions stay simple.
+
+| Macro | Towards + | Towards − |
+|---|---|---|
+| Punch / Density | Attack up to 2× longer, release up to 2.8× faster, more ride, more release adaptivity | Attack up to 2× shorter, release up to 2.8× slower, less ride |
+| Low-end Stability | Low-end hold and low-band link towards 100%, bass detection down by up to 6 dB | Hold and link towards 0%, bass detection up by up to 6 dB |
+| Edge | More clip balance, harder knee | Less clip balance, softer knee |
+
+## Listening (`source/engine/ListenStage.h`)
+
+- **Compare** plays the input, delayed by the latency so it lines up, at the
+  output's short-term loudness (BS.1770), so you judge the processing and not
+  the level.
+- **Delta** plays input × input gain − output: what the limiter takes away.
+  Silent at zero gain reduction (tested in every oversampling mode).
+- **Streaming preview** turns louder masters down to the target and quieter
+  ones up only as far as −1 dBTP allows.
+- Switching fades over about 10 ms. Output mode is bit-identical to the master.
+
+`keel_plugin_tests "[snapshot]"` writes `keel-editor.png` (a picture of the
+interface) to the working directory.

@@ -1,34 +1,43 @@
 #include "PluginProcessor.h"
+#include "Parameters.h"
+#include "PluginEditor.h"
 
 namespace keel
 {
 
 namespace
 {
-    // Parameter IDs are saved in sessions: never rename one.
-    const juce::ParameterID inputId { "input", 1 };
-    const juce::ParameterID ceilingId { "ceiling", 1 };
-    const juce::ParameterID attackId { "attack", 1 };
-    const juce::ParameterID holdId { "hold", 1 };
-    const juce::ParameterID releaseId { "release", 1 };
-    const juce::ParameterID oversamplingId { "oversampling", 1 };
-    const juce::ParameterID truePeakId { "truePeak", 1 };
-    const juce::ParameterID truePeakGridId { "truePeakGrid", 1 };
-    const juce::ParameterID lowEndHoldId { "lowEndHold", 1 };
-    const juce::ParameterID releaseAdaptId { "releaseAdapt", 1 };
-    const juce::ParameterID rideId { "ride", 1 };
-    const juce::ParameterID stereoLinkId { "stereoLink", 1 };
-    const juce::ParameterID lowBandLinkId { "lowBandLink", 1 };
-    const juce::ParameterID lowWeightId { "lowWeight", 1 };
-    const juce::ParameterID midWeightId { "midWeight", 1 };
-    const juce::ParameterID highWeightId { "highWeight", 1 };
-    const juce::ParameterID msLinkId { "msLink", 1 };
-    const juce::ParameterID clipBalanceId { "clipBalance", 1 };
-    const juce::ParameterID clipKneeId { "clipKnee", 1 };
+    // Parameter IDs live in Parameters.h.
+    const juce::ParameterID inputId { ids::input, 1 };
+    const juce::ParameterID ceilingId { ids::ceiling, 1 };
+    const juce::ParameterID attackId { ids::attack, 1 };
+    const juce::ParameterID holdId { ids::hold, 1 };
+    const juce::ParameterID releaseId { ids::release, 1 };
+    const juce::ParameterID oversamplingId { ids::oversampling, 1 };
+    const juce::ParameterID truePeakId { ids::truePeak, 1 };
+    const juce::ParameterID truePeakGridId { ids::truePeakGrid, 1 };
+    const juce::ParameterID lowEndHoldId { ids::lowEndHold, 1 };
+    const juce::ParameterID releaseAdaptId { ids::releaseAdapt, 1 };
+    const juce::ParameterID rideId { ids::ride, 1 };
+    const juce::ParameterID stereoLinkId { ids::stereoLink, 1 };
+    const juce::ParameterID lowBandLinkId { ids::lowBandLink, 1 };
+    const juce::ParameterID lowWeightId { ids::lowWeight, 1 };
+    const juce::ParameterID midWeightId { ids::midWeight, 1 };
+    const juce::ParameterID highWeightId { ids::highWeight, 1 };
+    const juce::ParameterID msLinkId { ids::msLink, 1 };
+    const juce::ParameterID clipBalanceId { ids::clipBalance, 1 };
+    const juce::ParameterID clipKneeId { ids::clipKnee, 1 };
+    const juce::ParameterID punchDensityId { ids::punchDensity, 1 };
+    const juce::ParameterID lowEndStabilityId { ids::lowEndStability, 1 };
+    const juce::ParameterID edgeId { ids::edge, 1 };
+    const juce::ParameterID listenId { ids::listen, 1 };
+    const juce::ParameterID previewId { ids::preview, 1 };
+    const juce::ParameterID previewTargetId { ids::previewTarget, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
     constexpr int truePeakGrids[] = { 4, 8, 16 };
+    constexpr double previewTargets[] = { -14.0, -14.0, -16.0 }; // Off, -14, -16; Custom reads its own control
 
     float toDisplay (double value, float floor) noexcept
     {
@@ -98,6 +107,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // How gently the clipper bends into its threshold: 0% hard, 100% softest.
     layout.add (std::make_unique<Float> (clipKneeId, "Clip Knee", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 30.0f,
                                          Attributes().withLabel ("%")));
+
+    // M6. Macros: bipolar, 0 changes nothing (see Macros.h), so earlier sessions sound the same.
+    const juce::NormalisableRange<float> macroRange { -100.0f, 100.0f, 1.0f };
+    layout.add (std::make_unique<Float> (punchDensityId, "Punch / Density", macroRange, 0.0f, Attributes().withLabel ("%")));
+    layout.add (std::make_unique<Float> (lowEndStabilityId, "Low-end Stability", macroRange, 0.0f, Attributes().withLabel ("%")));
+    layout.add (std::make_unique<Float> (edgeId, "Edge", macroRange, 0.0f, Attributes().withLabel ("%")));
+
+    // Listening: what you hear changes, never what the master is. Off by default.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (listenId, "Listen",
+                                                              juce::StringArray { "Output", "Compare", "Delta" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (previewId, "Streaming Preview",
+                                                              juce::StringArray { "Off", "-14 LUFS", "-16 LUFS", "Custom" }, 0));
+    layout.add (std::make_unique<Float> (previewTargetId, "Preview Target", juce::NormalisableRange<float> { -24.0f, -6.0f, 0.1f }, -14.0f,
+                                         Attributes().withLabel ("LUFS")));
     return layout;
 }
 
@@ -126,6 +149,12 @@ KeelProcessor::KeelProcessor()
     msLinkParam = parameters.getRawParameterValue (msLinkId.getParamID());
     clipBalanceParam = parameters.getRawParameterValue (clipBalanceId.getParamID());
     clipKneeParam = parameters.getRawParameterValue (clipKneeId.getParamID());
+    punchDensityParam = parameters.getRawParameterValue (punchDensityId.getParamID());
+    lowEndStabilityParam = parameters.getRawParameterValue (lowEndStabilityId.getParamID());
+    edgeParam = parameters.getRawParameterValue (edgeId.getParamID());
+    listenParam = parameters.getRawParameterValue (listenId.getParamID());
+    previewParam = parameters.getRawParameterValue (previewId.getParamID());
+    previewTargetParam = parameters.getRawParameterValue (previewTargetId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -136,7 +165,7 @@ KeelProcessor::~KeelProcessor()
     stopTimer();
 }
 
-LimiterChain::Settings KeelProcessor::readSettings() const noexcept
+LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
 {
     LimiterChain::Settings settings;
     settings.ceiling = juce::Decibels::decibelsToGain (static_cast<double> (ceilingParam->load()));
@@ -160,6 +189,22 @@ LimiterChain::Settings KeelProcessor::readSettings() const noexcept
     return settings;
 }
 
+MacroValues KeelProcessor::macroValues() const noexcept
+{
+    return { punchDensityParam->load() / 100.0, lowEndStabilityParam->load() / 100.0, edgeParam->load() / 100.0 };
+}
+
+ListenStage::Settings KeelProcessor::readListenSettings (float inputGainNow) const noexcept
+{
+    ListenStage::Settings s;
+    s.mode = static_cast<ListenStage::Mode> (juce::jlimit (0, 2, juce::roundToInt (listenParam->load())));
+    const int preview = juce::jlimit (0, 3, juce::roundToInt (previewParam->load()));
+    s.preview = preview != 0;
+    s.previewTargetLufs = preview == 3 ? static_cast<double> (previewTargetParam->load()) : previewTargets[preview];
+    s.inputGain = inputGainNow;
+    return s;
+}
+
 void KeelProcessor::timerCallback()
 {
     const int needed = latencyNeeded.load();
@@ -177,12 +222,26 @@ bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
 void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    limiter.prepare (sampleRate, getTotalNumOutputChannels(), juce::jmax (samplesPerBlock, 32), lookaheadSeconds, maxHoldSeconds);
-    limiter.setSettings (readSettings());
+    maxBlock = juce::jmax (samplesPerBlock, 32);
+    const int channels = juce::jmax (1, getTotalNumOutputChannels());
+    limiter.prepare (sampleRate, channels, maxBlock, lookaheadSeconds, maxHoldSeconds);
+
+    // The listening delay must cover the longest latency any setting can have.
+    int maxLatency = 0;
+    for (int factor : oversamplingFactors)
+        for (int grid : { 0, 4, 8, 16 })
+        {
+            auto candidate = effectiveSettings();
+            candidate.oversampling = factor;
+            candidate.truePeak = grid != 0;
+            candidate.truePeakFactor = grid == 0 ? 8 : grid;
+            maxLatency = juce::jmax (maxLatency, limiter.latencyFor (candidate));
+        }
+    listen.prepare (sampleRate, channels, maxBlock, maxLatency);
+
+    limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
     setLatencySamples (latencyNeeded.load());
-
-    outputMeter.prepare (sampleRate, getTotalNumOutputChannels());
 
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
@@ -195,41 +254,74 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
-    inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
-    if (inputGain.isSmoothing())
-        for (int i = 0; i < buffer.getNumSamples(); ++i)
-        {
-            const float g = inputGain.getNextValue();
-            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-                buffer.getWritePointer (ch)[i] *= g;
-        }
-    else
-        buffer.applyGain (inputGain.getTargetValue());
-
     // Changing oversampling or true peak allocates nothing; the new latency is
     // reported to the host from the timer.
-    limiter.setSettings (readSettings());
+    limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
 
-    limiter.process (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), buffer.getNumSamples());
-
     if (meterResetRequested.exchange (false))
-        outputMeter.resetIntegrated();
-    outputMeter.process (buffer.getArrayOfReadPointers(), buffer.getNumChannels(), buffer.getNumSamples());
+        listen.resetIntegrated();
 
+    inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
+    const auto listenSettings = readListenSettings (inputGain.getTargetValue());
+    const int numChannels = buffer.getNumChannels();
+    auto* const* channels = buffer.getArrayOfWritePointers();
+    float* chunk[16];
+    float deepest = 0.0f;
+
+    for (int start = 0; start < buffer.getNumSamples(); start += maxBlock)
+    {
+        const int count = juce::jmin (maxBlock, buffer.getNumSamples() - start);
+        const int used = juce::jmin (numChannels, 16);
+        for (int ch = 0; ch < used; ++ch)
+            chunk[ch] = channels[ch] + start;
+
+        // The untouched input, for Compare and Delta.
+        listen.captureDry (chunk, used, count);
+
+        if (inputGain.isSmoothing())
+            for (int i = 0; i < count; ++i)
+            {
+                const float g = inputGain.getNextValue();
+                for (int ch = 0; ch < used; ++ch)
+                    chunk[ch][i] *= g;
+            }
+        else
+            for (int ch = 0; ch < used; ++ch)
+                juce::FloatVectorOperations::multiply (chunk[ch], inputGain.getTargetValue(), count);
+
+        limiter.process (chunk, used, count);
+        deepest = juce::jmax (deepest, -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), -100.0f));
+
+        listen.render (chunk, used, count, latencyNeeded.load(), listenSettings);
+    }
+
+    publishMeters (deepest);
+}
+
+void KeelProcessor::publishMeters (float gainReduction) noexcept
+{
     constexpr float floor = -100.0f;
-    meters.momentary = toDisplay (outputMeter.getMomentary(), floor);
-    meters.shortTerm = toDisplay (outputMeter.getShortTerm(), floor);
-    meters.integrated = toDisplay (outputMeter.getIntegrated(), floor);
-    meters.loudnessRange = static_cast<float> (outputMeter.getLoudnessRange());
-    meters.truePeak = toDisplay (outputMeter.getTruePeakDb(), floor);
-    meters.gainReduction = -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), floor);
+    const auto& out = listen.getOutputMeter();
+    meters.momentary = toDisplay (out.getMomentary(), floor);
+    meters.shortTerm = toDisplay (out.getShortTerm(), floor);
+    meters.integrated = toDisplay (out.getIntegrated(), floor);
+    meters.loudnessRange = static_cast<float> (out.getLoudnessRange());
+    meters.truePeak = toDisplay (out.getTruePeakDb(), floor);
+    meters.inputShortTerm = toDisplay (listen.getInputMeter().getShortTerm(), floor);
+    meters.matchGain = static_cast<float> (listen.getMatchGainDb());
+    meters.previewGain = static_cast<float> (listen.getPreviewGainDb());
+    meters.gainReduction = gainReduction;
+
+    float previous = meters.gainReductionPeak.load();
+    while (gainReduction > previous && ! meters.gainReductionPeak.compare_exchange_weak (previous, gainReduction))
+    {
+    }
 }
 
 juce::AudioProcessorEditor* KeelProcessor::createEditor()
 {
-    // A plain editor until the real interface (milestone M6).
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new KeelEditor (*this);
 }
 
 void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)

@@ -1,0 +1,112 @@
+#pragma once
+
+#include "LookAndFeel.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <map>
+#include <vector>
+
+namespace keel
+{
+    class KeelProcessor;
+
+    /** A scrolling trace of gain reduction: the deepest reduction in each interface
+        frame, newest on the right. The scale grows from 6 dB as needed. */
+    class GainReductionHistory final : public juce::Component
+    {
+    public:
+        static constexpr int length = 300; // ten seconds at 30 frames a second
+
+        void push (float reductionDb);
+        void paint (juce::Graphics&) override;
+
+        float scaleDb() const noexcept;
+        float latest() const noexcept { return values[static_cast<std::size_t> ((next + length - 1) % length)]; }
+
+    private:
+        std::array<float, length> values {};
+        int next = 0;
+    };
+
+    /** Keel's interface. Along the top: what you hear (Output, Compare, Delta),
+        the streaming preview and the exact latency. Below: input, ceiling and true
+        peak, the macros, and the meters with the gain-reduction history. The
+        Advanced panel opens beneath with every detailed control; where a macro
+        has moved one, a gold arc shows where it now sits. The bar along the bottom
+        explains whatever control the mouse is over. */
+    class KeelEditor final : public juce::AudioProcessorEditor, private juce::Timer
+    {
+    public:
+        explicit KeelEditor (KeelProcessor&);
+        ~KeelEditor() override;
+
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseEnter (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
+
+        static constexpr int editorWidth = 940, compactHeight = 440, advancedHeight = 730;
+
+        /** A labelled knob (public so tests can find and turn them). */
+        struct Knob
+        {
+            juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
+            juce::Label label;
+            std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+        };
+
+        Knob* knob (const juce::String& parameterId);
+
+        /** The control bound to a parameter, if any. */
+        juce::Component* controlFor (const juce::String& parameterId);
+
+        void setAdvancedVisible (bool shouldShow);
+        bool isAdvancedVisible() const noexcept { return advancedVisible; }
+
+        juce::String helpText() const { return help.getText(); }
+        juce::String latencyText() const { return latency.getText(); }
+        juce::TextButton& listenButton (int mode) noexcept { return listenButtons[static_cast<std::size_t> (mode)]; }
+        GainReductionHistory& history() noexcept { return grHistory; }
+
+        /** Updates meters, markers and status now (the timer does it 30 times a second). */
+        void refresh() { timerCallback(); }
+
+        /** One-line explanations, by parameter ID (also used for the help bar). */
+        static juce::String explanationFor (const juce::String& parameterId);
+
+    private:
+        void timerCallback() override;
+        Knob& addKnob (const char* id, const juce::String& name, bool advanced);
+        void addCombo (juce::ComboBox&, const char* id, std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>&);
+        void setListenMode (int mode);
+        void updateEffectiveMarkers();
+        void layoutKnobRow (juce::Rectangle<int> area, const std::vector<juce::String>& ids);
+
+        KeelProcessor& processor;
+        KeelLookAndFeel lookAndFeel;
+
+        std::map<juce::String, std::unique_ptr<Knob>> knobs;
+        std::map<juce::String, juce::Component*> controls;
+        std::vector<juce::String> advancedIds;
+
+        std::array<juce::TextButton, 3> listenButtons { juce::TextButton { "Output" }, juce::TextButton { "Compare" }, juce::TextButton { "Delta" } };
+        juce::ComboBox preview, oversampling, truePeakGrid;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> previewAttachment, oversamplingAttachment, gridAttachment;
+        juce::Slider previewTarget { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
+        juce::ToggleButton truePeak { "True peak" };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment;
+        juce::TextButton advancedButton { "Advanced" }, resetButton { "Reset" };
+        juce::Label latency, listenStatus, warning, help;
+        GainReductionHistory grHistory;
+
+        juce::Rectangle<int> meterArea, readoutArea, advancedArea;
+        std::array<juce::Rectangle<int>, 4> groupAreas;
+        bool advancedVisible = false;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelEditor)
+    };
+} // namespace keel

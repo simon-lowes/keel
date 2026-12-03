@@ -1,0 +1,257 @@
+#include "Parameters.h"
+#include "PluginEditor.h"
+#include "PluginProcessor.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <cmath>
+#include <numbers>
+
+using Catch::Matchers::WithinAbs;
+
+// Exact comparisons are the point here: defaults must be bit-identical.
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic ignored "-Wfloat-equal"
+#endif
+
+namespace
+{
+    constexpr double rate = 48000.0;
+
+    void set (keel::KeelProcessor& p, const char* id, float value)
+    {
+        auto* parameter = p.parameters.getParameter (id);
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+        parameter->endChangeGesture();
+    }
+
+    float value (keel::KeelProcessor& p, const char* id) { return p.parameters.getRawParameterValue (id)->load(); }
+
+    /** Plays a sine through in blocks; returns the peak of the last `measureSeconds`. */
+    float play (keel::KeelProcessor& p, double seconds, float amplitude, int blockSize = 512, double measureSeconds = 0.5)
+    {
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+        float peak = 0.0f;
+        const int blocks = static_cast<int> (seconds * rate / blockSize);
+        const int measureFrom = blocks - static_cast<int> (measureSeconds * rate / blockSize);
+
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const float v = amplitude * static_cast<float> (std::sin (phase));
+                phase += 2.0 * std::numbers::pi * 440.0 / rate;
+                buffer.setSample (0, i, v);
+                buffer.setSample (1, i, v);
+            }
+            p.processBlock (buffer, midi);
+            if (b >= measureFrom)
+                peak = juce::jmax (peak, buffer.getMagnitude (0, blockSize));
+        }
+        return peak;
+    }
+
+    void prepare (keel::KeelProcessor& p, int blockSize = 512)
+    {
+        p.setPlayConfigDetails (2, 2, rate, blockSize);
+        p.prepareToPlay (rate, blockSize);
+    }
+}
+
+TEST_CASE ("Every parameter has a control in the interface", "[editor]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+
+    for (auto* parameter : processor.getParameters())
+    {
+        const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter)->getParameterID();
+        INFO (id);
+        REQUIRE (editor.controlFor (id) != nullptr);
+        CHECK (keel::KeelEditor::explanationFor (id).isNotEmpty());
+    }
+}
+
+TEST_CASE ("The Advanced panel opens beneath the main controls", "[editor]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+
+    CHECK (editor.getWidth() == keel::KeelEditor::editorWidth);
+    CHECK (editor.getHeight() == keel::KeelEditor::compactHeight);
+    CHECK_FALSE (editor.knob (keel::ids::attack)->slider.isVisible());
+
+    editor.setAdvancedVisible (true);
+    CHECK (editor.getHeight() == keel::KeelEditor::advancedHeight);
+
+    // Every visible control lies inside the window, and no two knobs overlap.
+    std::vector<juce::Rectangle<int>> placed;
+    for (auto* child : editor.getChildren())
+    {
+        if (! child->isVisible())
+            continue;
+        INFO (child->getName() << " " << child->getBounds().toString());
+        CHECK (editor.getLocalBounds().contains (child->getBounds()));
+        if (dynamic_cast<juce::Slider*> (child) != nullptr)
+        {
+            for (const auto& other : placed)
+                CHECK_FALSE (other.intersects (child->getBounds()));
+            placed.push_back (child->getBounds());
+        }
+    }
+    CHECK (editor.knob (keel::ids::attack)->slider.isVisible());
+
+    editor.setAdvancedVisible (false);
+    CHECK (editor.getHeight() == keel::KeelEditor::compactHeight);
+}
+
+TEST_CASE ("Moving a macro shows where it takes the detailed controls", "[editor]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+    auto& release = editor.knob (keel::ids::release)->slider;
+    auto& clip = editor.knob (keel::ids::clipBalance)->slider;
+
+    auto effective = [] (juce::Slider& s) { return s.getProperties().getVarPointer (keel::effectiveProperty); };
+
+    set (processor, keel::ids::punchDensity, 100.0f);
+    editor.setAdvancedVisible (true);
+    editor.refresh();
+
+    REQUIRE (effective (release) != nullptr);
+    CHECK (static_cast<double> (*effective (release)) < release.valueToProportionOfLength (release.getValue())); // faster
+    CHECK (effective (clip) == nullptr); // density doesn't touch the clipper
+
+    set (processor, keel::ids::punchDensity, 0.0f);
+    editor.refresh();
+    CHECK (effective (release) == nullptr);
+
+    // The DSP uses exactly what the markers show.
+    set (processor, keel::ids::edge, 50.0f);
+    CHECK (processor.effectiveSettings().clipBalance > processor.baseSettings().clipBalance);
+}
+
+TEST_CASE ("Listen buttons switch what you hear and the latency is shown", "[editor]")
+{
+    keel::KeelProcessor processor;
+    prepare (processor);
+    keel::KeelEditor editor (processor);
+
+    editor.listenButton (2).onClick(); // as a click does
+    editor.refresh();
+    CHECK (juce::roundToInt (value (processor, keel::ids::listen)) == 2);
+    CHECK (editor.listenButton (2).getToggleState());
+    CHECK_FALSE (editor.listenButton (0).getToggleState());
+
+    CHECK (editor.latencyText().contains (juce::String (processor.getLatencySamples()) + " samples"));
+    CHECK (processor.currentLatency() == processor.getLatencySamples());
+}
+
+TEST_CASE ("Defaults leave the sound exactly as before the macros", "[plugin]")
+{
+    keel::KeelProcessor processor;
+    const auto base = processor.baseSettings();
+    const auto effective = processor.effectiveSettings();
+    CHECK (base.attackSeconds == effective.attackSeconds);
+    CHECK (base.releaseSeconds == effective.releaseSeconds);
+    CHECK (base.ride == effective.ride);
+    CHECK (base.lowEndHold == effective.lowEndHold);
+    CHECK (base.lowWeight == effective.lowWeight);
+    CHECK (base.clipBalance == effective.clipBalance);
+    CHECK (base.clipKnee == effective.clipKnee);
+}
+
+TEST_CASE ("A session saved before M6 loads with neutral macros and the master in Output", "[plugin]")
+{
+    // An M5 session: every parameter of the day, none of the new ones.
+    const char* xml = R"(<Keel>
+        <PARAM id="input" value="6.0"/><PARAM id="ceiling" value="-1.0"/><PARAM id="attack" value="2.0"/>
+        <PARAM id="release" value="120.0"/><PARAM id="clipBalance" value="40.0"/></Keel>)";
+
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::punchDensity, 60.0f); // changed before loading
+    set (processor, keel::ids::listen, 2.0f);
+
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary (*juce::parseXML (xml), state);
+    processor.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+
+    CHECK_THAT (value (processor, keel::ids::release), WithinAbs (120.0, 1.0e-4));
+    CHECK (value (processor, keel::ids::punchDensity) == 0.0f);
+    CHECK (value (processor, keel::ids::lowEndStability) == 0.0f);
+    CHECK (value (processor, keel::ids::edge) == 0.0f);
+    CHECK (value (processor, keel::ids::listen) == 0.0f);
+    CHECK (value (processor, keel::ids::preview) == 0.0f);
+}
+
+TEST_CASE ("Delta is silent when nothing is limited, in every oversampling mode", "[plugin]")
+{
+    for (float factor : { 0.0f, 2.0f, 4.0f })
+    {
+        keel::KeelProcessor processor;
+        set (processor, keel::ids::oversampling, factor);
+        set (processor, keel::ids::listen, 2.0f);
+        prepare (processor);
+        const float peak = play (processor, 1.0, 0.1f); // -20 dBFS: no gain reduction
+        INFO ("oversampling choice " << factor);
+        CHECK (juce::Decibels::gainToDecibels (peak, -200.0f) < -100.0f);
+    }
+}
+
+TEST_CASE ("Compare plays the input at the master's loudness", "[plugin]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::input, 12.0f);
+    set (processor, keel::ids::listen, 1.0f);
+    prepare (processor);
+    const float heard = play (processor, 6.0, 0.05f); // 12 dB louder, still under the ceiling
+    CHECK_THAT (juce::Decibels::gainToDecibels (heard), WithinAbs (juce::Decibels::gainToDecibels (0.05f * 3.981f), 0.2));
+    CHECK_THAT (processor.meters.matchGain.load(), WithinAbs (12.0, 0.2));
+}
+
+TEST_CASE ("Large host blocks are processed whole", "[plugin]")
+{
+    keel::KeelProcessor small, large;
+    prepare (small, 256);
+    prepare (large, 256); // the host then sends blocks four times bigger than promised
+    const float a = play (small, 1.0, 0.9f, 256, 0.25);
+    const float b = play (large, 1.0, 0.9f, 1024, 0.25);
+    CHECK_THAT (a, WithinAbs (b, 1.0e-6));
+    CHECK (b <= juce::Decibels::decibelsToGain (-1.0f) + 1.0e-6f);
+}
+
+TEST_CASE ("Interface snapshot (run by hand: writes keel-editor.png)", "[.snapshot]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::input, 9.0f);
+    set (processor, keel::ids::punchDensity, 40.0f);
+    set (processor, keel::ids::edge, 25.0f);
+    set (processor, keel::ids::preview, 1.0f);
+    prepare (processor);
+    keel::KeelEditor editor (processor);
+    editor.setAdvancedVisible (true);
+
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    juce::Random random (1);
+    for (int b = 0; b < 600; ++b)
+    {
+        const float level = 0.15f + 0.25f * static_cast<float> ((b / 20) % 3);
+        for (int i = 0; i < 512; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+                buffer.setSample (ch, i, level * (random.nextFloat() * 2.0f - 1.0f));
+        processor.processBlock (buffer, midi);
+        if (b % 2 == 0)
+            editor.refresh();
+    }
+
+    const auto image = editor.createComponentSnapshot (editor.getLocalBounds(), true, 2.0f);
+    juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile ("keel-editor.png"));
+    file.deleteFile();
+    juce::FileOutputStream stream (file);
+    juce::PNGImageFormat().writeImageToStream (image, stream);
+}

@@ -1,0 +1,33 @@
+#pragma once
+
+namespace keel::ids
+{
+    // Parameter IDs are saved in sessions: never rename one.
+    inline constexpr const char* input = "input";
+    inline constexpr const char* ceiling = "ceiling";
+    inline constexpr const char* attack = "attack";
+    inline constexpr const char* hold = "hold";
+    inline constexpr const char* release = "release";
+    inline constexpr const char* oversampling = "oversampling";
+    inline constexpr const char* truePeak = "truePeak";
+    inline constexpr const char* truePeakGrid = "truePeakGrid";
+    inline constexpr const char* lowEndHold = "lowEndHold";
+    inline constexpr const char* releaseAdapt = "releaseAdapt";
+    inline constexpr const char* ride = "ride";
+    inline constexpr const char* stereoLink = "stereoLink";
+    inline constexpr const char* lowBandLink = "lowBandLink";
+    inline constexpr const char* lowWeight = "lowWeight";
+    inline constexpr const char* midWeight = "midWeight";
+    inline constexpr const char* highWeight = "highWeight";
+    inline constexpr const char* msLink = "msLink";
+    inline constexpr const char* clipBalance = "clipBalance";
+    inline constexpr const char* clipKnee = "clipKnee";
+
+    // M6: macros and listening.
+    inline constexpr const char* punchDensity = "punchDensity";
+    inline constexpr const char* lowEndStability = "lowEndStability";
+    inline constexpr const char* edge = "edge";
+    inline constexpr const char* listen = "listen";
+    inline constexpr const char* preview = "preview";
+    inline constexpr const char* previewTarget = "previewTarget";
+} // namespace keel::ids
