@@ -30,6 +30,7 @@ add_compile_definitions($<$<CONFIG:Debug>:JUCE_LOG_ASSERTIONS=1>)
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(source/engine)
+add_subdirectory(tools/measure)
 
 if(KEEL_BUILD_PLUGIN)
     add_subdirectory(source/plugin)

@@ -10,7 +10,8 @@ add_executable(keel_tests
     DetectionTests.cpp
     ClipperTests.cpp
     MacrosTests.cpp
-    ListenStageTests.cpp)
+    ListenStageTests.cpp
+    DitherTests.cpp)
 
 target_link_libraries(keel_tests PRIVATE keel_engine Catch2::Catch2WithMain)
 target_include_directories(keel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

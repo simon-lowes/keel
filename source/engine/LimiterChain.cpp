@@ -60,6 +60,12 @@ void LimiterChain::reset() noexcept
         s.reset();
     for (auto& s : safetyStages)
         s.reset();
+    dither.reset();
+}
+
+double LimiterChain::limitTargetFor (const Settings& s) noexcept
+{
+    return s.ditherBits > 0 ? s.ceiling - ditherMarginLsb * Dither::lsbFor (s.ditherBits) : s.ceiling;
 }
 
 void LimiterChain::setSettings (const Settings& newSettings) noexcept
@@ -95,8 +101,9 @@ void LimiterChain::applySettings (bool structural) noexcept
 
     // The main stage aims where the safety stage would, so in steady state the
     // safety stage has nothing to do (it's there for what slips through).
+    const double target = limitTargetFor (settings);
     PeakLimiter::Settings peakSettings;
-    peakSettings.ceiling = settings.ceiling * (safetyActive (settings) ? TruePeakStage::marginFor (safetyFactor (settings)) : 1.0);
+    peakSettings.ceiling = target * (safetyActive (settings) ? TruePeakStage::marginFor (safetyFactor (settings)) : 1.0);
     peakSettings.attackSeconds = settings.attackSeconds;
     peakSettings.holdSeconds = settings.holdSeconds;
     peakSettings.releaseSeconds = settings.releaseSeconds;
@@ -110,8 +117,11 @@ void LimiterChain::applySettings (bool structural) noexcept
     clipper.setKnee (settings.clipKnee);
     clipper.setOrder (settings.clipOrder);
 
+    dither.setBits (settings.ditherBits);
+    dither.setShaping (settings.ditherShaping);
+
     SlowStage::Settings slowSettings;
-    slowSettings.ceiling = settings.ceiling;
+    slowSettings.ceiling = target;
     slowSettings.amount = settings.ride;
     slowSettings.releaseSeconds = settings.rideReleaseSeconds;
     slowSettings.releaseAdaptivity = settings.releaseAdaptivity;
@@ -123,7 +133,7 @@ void LimiterChain::applySettings (bool structural) noexcept
 
     if (safety != nullptr)
     {
-        safety->setCeiling (settings.ceiling);
+        safety->setCeiling (target);
         safety->setLowEndHold (settings.lowEndHold);
     }
 }
@@ -179,6 +189,8 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
 
         if (safety != nullptr)
             safety->process (pointers, pointerCount, count);
+
+        dither.process (pointers, pointerCount, count, settings.ceiling);
     }
 }
 

@@ -2,6 +2,7 @@
 
 #include "Parameters.h"
 #include "PluginProcessor.h"
+#include "Styles.h"
 
 namespace keel
 {
@@ -99,6 +100,9 @@ namespace keel
             { ids::listen, "Listen: Output is the master; Compare is the input at the same loudness; Delta is what's taken away." },
             { ids::preview, "Streaming preview: plays the master as services normalise it. The meters still show the real master." },
             { ids::previewTarget, "Preview target: the loudness the preview normalises to." },
+            { ids::dither, "Dither: reduces to a word length with TPDF dither, for 16- or 24-bit masters. Use it once, last." },
+            { ids::ditherShaping, "Shaped: moves the dither's hiss away from the frequencies hearing is most sensitive to." },
+            { "style", "Style: a starting point that sets the detailed controls. Macros and the Advanced panel adjust from there." },
             { "latency", "Latency: exactly what Keel reports to your host for these settings. The ride stage adds none." },
             { "history", "Gain reduction over the last ten seconds." },
             { "reset", "Reset: clears integrated loudness, loudness range and true-peak hold." },
@@ -137,6 +141,31 @@ namespace keel
         addCombo (oversampling, ids::oversampling, oversamplingAttachment);
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
         addCombo (preview, ids::preview, previewAttachment);
+        addCombo (dither, ids::dither, ditherAttachment);
+
+        addAndMakeVisible (ditherShaping);
+        shapingAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::ditherShaping, ditherShaping);
+        ditherShaping.getProperties().set (helpProperty, explanationFor (ids::ditherShaping));
+        controls[ids::ditherShaping] = &ditherShaping;
+
+        addAndMakeVisible (style);
+        int styleId = 1;
+        for (const auto& s : styles())
+            style.addItem (s.name, styleId++);
+        style.setTextWhenNothingSelected ("Custom");
+        style.getProperties().set (helpProperty, explanationFor ("style"));
+        style.onChange = [this]
+        {
+            const int index = style.getSelectedItemIndex();
+            if (index >= 0 && matchingStyle (processor.parameters) != styles()[static_cast<std::size_t> (index)].name)
+                applyStyle (styles()[static_cast<std::size_t> (index)], processor.parameters);
+            updateStyleBox();
+        };
+        addAndMakeVisible (styleExplanation);
+        styleExplanation.setColour (juce::Label::textColourId, colours::dimText);
+        styleExplanation.setFont (juce::FontOptions (12.0f));
+        styleExplanation.setMinimumHorizontalScale (0.8f);
+        styleExplanation.setJustificationType (juce::Justification::centredLeft);
 
         addChildComponent (previewTarget);
         previewTarget.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
@@ -340,6 +369,22 @@ namespace keel
         }
     }
 
+    void KeelEditor::updateStyleBox()
+    {
+        const auto name = matchingStyle (processor.parameters);
+        int index = -1;
+        for (std::size_t i = 0; i < styles().size(); ++i)
+            if (styles()[i].name == name)
+                index = static_cast<int> (i);
+
+        if (style.getSelectedItemIndex() != index)
+            style.setSelectedItemIndex (index, juce::dontSendNotification);
+        const auto text = index >= 0 ? styles()[static_cast<std::size_t> (index)].explanation
+                                     : juce::String ("Custom: your own settings.");
+        if (styleExplanation.getText() != text)
+            styleExplanation.setText (text, juce::dontSendNotification);
+    }
+
     void KeelEditor::timerCallback()
     {
         grHistory.push (processor.meters.takeGainReductionPeak());
@@ -372,6 +417,7 @@ namespace keel
         warning.setText (tp > truePeakWarningDb ? "True peak above -1 dBTP: lossy encoding may clip" : juce::String(), juce::dontSendNotification);
 
         updateEffectiveMarkers();
+        updateStyleBox();
         repaint (readoutArea);
     }
 
@@ -390,7 +436,7 @@ namespace keel
 
         g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
         g.setColour (colours::dimText);
-        g.drawText ("MACROS", 16, 226, 200, 14, juce::Justification::centredLeft);
+        g.drawText ("STYLE", 16, 225, 80, 14, juce::Justification::centredLeft);
         g.drawText ("METERS", meterArea.getX(), 54, 200, 14, juce::Justification::centredLeft);
 
         g.setFont (juce::FontOptions (12.5f));
@@ -465,7 +511,11 @@ namespace keel
         truePeak.setBounds (276, 70, 160, 24);
         oversampling.setBounds (276, 104, 150, 24);
         truePeakGrid.setBounds (276, 138, 150, 24);
-        layoutKnobRow ({ 16, 244, 520, 150 }, { ids::punchDensity, ids::lowEndStability, ids::edge });
+        dither.setBounds (276, 172, 150, 24);
+        ditherShaping.setBounds (436, 172, 100, 24);
+        style.setBounds (100, 220, 140, 24);
+        styleExplanation.setBounds (248, 220, 296, 24);
+        layoutKnobRow ({ 16, 254, 520, 142 }, { ids::punchDensity, ids::lowEndStability, ids::edge });
 
         // Meters.
         meterArea = { 556, 54, getWidth() - 572, 340 };

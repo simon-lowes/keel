@@ -71,6 +71,20 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Measurement report
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          ./build/tools/measure/keel_measure measurement-report.md > /dev/null
+          cat measurement-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload measurement report
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: keel-measurement-report
+          path: measurement-report.md
+
       - name: Validate plugin (pluginval)
         if: matrix.pluginval != 'none'
         shell: bash

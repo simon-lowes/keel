@@ -41,3 +41,28 @@ them, so automation and sessions stay simple.
 
 `keel_plugin_tests "[snapshot]"` writes `keel-editor.png` (a picture of the
 interface) to the working directory.
+
+## Styles (`source/plugin/Styles.cpp`)
+
+Original starting points, each with a one-line explanation shown beside the
+Style box: Clear (the defaults), Dense, Punch, Steady Bass, Forward and Wide.
+Choosing one sets the timing, low-end, detection, stereo and clipper controls
+and returns the macros to neutral; input, ceiling, true peak, oversampling,
+dither and listening are left alone. The box reads "Custom" once anything
+differs. Sessions store parameter values, not styles; once v0.1 ships a style
+is never retuned, and new sounds arrive as new styles.
+
+## Dither (`source/engine/Dither.h`)
+
+Off, 24, 20 or 16 bits, TPDF, with optional first-order noise shaping
+("Shaped"). Output lands exactly on the word length's grid. With dither on the
+limiter aims 8 LSB under the ceiling, so the ceiling (and true-peak ceiling)
+still holds; at 16 bits that is 0.002 dB.
+
+## Measurements
+
+`tools/measure` writes `docs/measurements/report.md`: ceiling overs in every
+mode, latency reported against measured with the null, low-end hold THD+N,
+clipper aliasing, EBU Tech 3341/3342 meter cases and the dither noise floor.
+CI runs it on every build, adds it to the run's summary, uploads it as the
+`keel-measurement-report` artifact, and fails if any guarantee does not hold.
