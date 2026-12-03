@@ -8,7 +8,9 @@ add_executable(keel_tests
     LoudnessMeterTests.cpp
     LowEndTests.cpp
     DetectionTests.cpp
-    ClipperTests.cpp)
+    ClipperTests.cpp
+    MacrosTests.cpp
+    ListenStageTests.cpp)
 
 target_link_libraries(keel_tests PRIVATE keel_engine Catch2::Catch2WithMain)
 target_include_directories(keel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -23,3 +25,8 @@ add_test(NAME "Stress: ceiling never crossed" COMMAND keel_tests "[stress]")
 set_tests_properties("Stress: ceiling never crossed" PROPERTIES LABELS stress)
 add_test(NAME "Stress: true peak never crossed" COMMAND keel_tests "[tpstress]")
 set_tests_properties("Stress: true peak never crossed" PROPERTIES LABELS stress)
+
+# The plug-in itself, when it's built.
+if(KEEL_BUILD_PLUGIN)
+    add_subdirectory(plugin)
+endif()

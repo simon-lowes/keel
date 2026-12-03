@@ -1,7 +1,8 @@
 #pragma once
 
 #include "LimiterChain.h"
-#include "LoudnessMeter.h"
+#include "ListenStage.h"
+#include "Macros.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -44,24 +45,44 @@ public:
     static constexpr double lookaheadSeconds = 0.005;
     static constexpr double maxHoldSeconds = 0.1;
 
-    /** Output meter readings, written by the audio thread for the interface. */
+    /** Meter readings, written by the audio thread for the interface. The output
+        readings are always the real master, whatever is being listened to. */
     struct Meters
     {
         std::atomic<float> momentary { -100.0f }, shortTerm { -100.0f }, integrated { -100.0f };
         std::atomic<float> loudnessRange { 0.0f }, truePeak { -100.0f }, gainReduction { 0.0f };
+        std::atomic<float> inputShortTerm { -100.0f };
+        std::atomic<float> matchGain { 0.0f }, previewGain { 0.0f }; // dB, what Compare and the preview apply
+
+        /** Deepest gain reduction (dB) since the interface last took it, for the history. */
+        std::atomic<float> gainReductionPeak { 0.0f };
+
+        float takeGainReductionPeak() noexcept { return gainReductionPeak.exchange (0.0f); }
     };
     Meters meters;
 
     /** Clears integrated loudness, range and peak hold (safe from any thread). */
     void resetMeters() noexcept { meterResetRequested = true; }
 
+    /** The macros as set now. */
+    MacroValues macroValues() const noexcept;
+
+    /** The detailed settings before and after the macros (safe from any thread). */
+    LimiterChain::Settings baseSettings() const noexcept;
+    LimiterChain::Settings effectiveSettings() const noexcept { return macros::apply (baseSettings(), macroValues()); }
+
+    /** Exact latency of the current settings, in samples (what the host is told). */
+    int currentLatency() const noexcept { return latencyNeeded.load(); }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    LimiterChain::Settings readSettings() const noexcept;
     void timerCallback() override;
+    ListenStage::Settings readListenSettings (float inputGainNow) const noexcept;
+    void publishMeters (float gainReduction) noexcept;
 
     LimiterChain limiter;
-    LoudnessMeter outputMeter;
+    ListenStage listen;
+    int maxBlock = 512;
     std::atomic<int> latencyNeeded { 0 };
     std::atomic<bool> meterResetRequested { false };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGain;
@@ -85,6 +106,12 @@ private:
     std::atomic<float>* msLinkParam = nullptr;
     std::atomic<float>* clipBalanceParam = nullptr;
     std::atomic<float>* clipKneeParam = nullptr;
+    std::atomic<float>* punchDensityParam = nullptr;
+    std::atomic<float>* lowEndStabilityParam = nullptr;
+    std::atomic<float>* edgeParam = nullptr;
+    std::atomic<float>* listenParam = nullptr;
+    std::atomic<float>* previewParam = nullptr;
+    std::atomic<float>* previewTargetParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

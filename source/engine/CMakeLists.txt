@@ -3,7 +3,9 @@ add_library(keel_engine STATIC
     BandSplitter.cpp
     Clipper.cpp
     LimiterChain.cpp
+    ListenStage.cpp
     LoudnessMeter.cpp
+    Macros.cpp
     Oversampler.cpp
     PeakLimiter.cpp
     SlowStage.cpp

@@ -23,6 +23,10 @@ if(KEEL_SANITIZE)
     add_link_options(-fsanitize=${KEEL_SANITIZE})
 endif()
 
+# Debug builds report JUCE's assertions through juce::Logger, so the plug-in tests can
+# fail on one they didn't expect (tests/plugin/Main.cpp).
+add_compile_definitions($<$<CONFIG:Debug>:JUCE_LOG_ASSERTIONS=1>)
+
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(source/engine)

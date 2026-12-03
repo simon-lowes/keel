@@ -19,6 +19,8 @@ juce_add_plugin(Keel
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
 target_sources(Keel PRIVATE
+    LookAndFeel.cpp
+    PluginEditor.cpp
     PluginProcessor.cpp)
 
 target_compile_definitions(Keel PUBLIC
