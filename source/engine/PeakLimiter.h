@@ -39,6 +39,23 @@ namespace keel
     limiting doesn't pump. Release only ever lowers the gain less, never raises it
     past the minimum, so this can't affect the ceiling either.
 
+    Stereo link: at link 1 every channel gets the same gain, from the loudest
+    channel (the classic linked limiter). Below 1 each channel runs its own
+    minimum, release and boxes, fed a blend of what it needs itself (g_c) and the
+    linked need (g, the smallest g_c), in the log domain: g_c^(1-link) * g^link.
+    Since g <= g_c, the blend is never above g_c, so each channel's chain gets
+    inputs it can't overshoot with and the argument above holds per channel, for
+    any link, even one that changes every sample. Low-band link weighting raises
+    the link towards 1 as bass takes over the signal (the same 180 Hz band the
+    low-end hold uses), so the low end stays centred while the highs limit per
+    channel.
+
+    At link 1 only the first chain runs and the rest are copied from it when the
+    link drops (its state suits every channel then). Coming back to 1, all the
+    chains keep running until their windows and boxes hold nothing from before,
+    and only then does the first one take over again: until then its state may
+    not suit the other channels.
+
     Real-time safe: prepare() allocates; nothing else does.
 */
 class PeakLimiter
@@ -52,6 +69,8 @@ public:
         double releaseSeconds = 0.05;  // time constant of the recovery
         double lowEndHold = 0.0;       // 0..1: hold for this share of the bass period (0 off)
         double releaseAdaptivity = 0.0; // 0..1: how much sustained reduction slows the release
+        double stereoLink = 1.0;       // 0..1: 1 one gain for all channels, 0 each its own
+        double lowBandLink = 1.0;      // 0..1: how far bass pushes the link towards 1
     };
 
     /** lookaheadSeconds sets the latency, fixed until the next prepare(). */
@@ -70,8 +89,14 @@ public:
 
     int getLatencySamples() const noexcept { return delaySamples; }
 
-    /** Gain applied to the most recent sample (linear). */
+    /** Gain applied to the most recent sample (linear; the lowest across channels). */
     float getCurrentGain() const noexcept { return lastGain; }
+
+    /** Gain applied to one channel's most recent sample (linear). */
+    float getChannelGain (int channel) const noexcept;
+
+    /** Link in force for the most recent sample (stereo link raised by bass). */
+    double getCurrentLink() const noexcept { return currentLink; }
 
     /** Hold in force for the most recent sample, in samples (user hold or low-end hold). */
     std::size_t getCurrentHoldSamples() const noexcept { return currentHold; }
@@ -105,8 +130,24 @@ private:
         double process (double x) noexcept;
     };
 
+    /** Everything that turns a channel's needed gain into its smoothed gain. */
+    struct Chain
+    {
+        SlidingMinimum minimum;
+        Box box1, box2;
+        double logReleased = 0.0, depthAverage = 0.0;
+        float gain = 1.0f;
+
+        void prepare (std::size_t maxWindow, std::size_t maxBoxLength);
+        void reset() noexcept;
+        void setBoxLength (std::size_t length) noexcept;
+    };
+
     void applySettings() noexcept;
-    std::size_t lowEndHoldFor (float linkedPeak, double mono) noexcept;
+    void analyseBass (float linkedPeak, double mono) noexcept;
+    std::size_t lowEndHold() const noexcept;
+    double bassShare() const noexcept;
+    float smooth (Chain& chain, float needed, std::size_t window, double releaseCoefficient, double adaptivity) noexcept;
 
     double sampleRate = 44100.0;
     int channelCount = 0;
@@ -120,16 +161,19 @@ private:
 
     // Low-end hold.
     LowPass bassFilter1, bassFilter2;
-    double bassEnvelope = 0.0, fullEnvelope = 0.0, envelopeDecay = 0.0;
+    double bassEnvelope = 0.0, fullEnvelope = 0.0, monoEnvelope = 0.0, envelopeDecay = 0.0;
     bool bassPositive = false;
     std::size_t sampleCounter = 0, lastUpCrossing = 0, bassPeriod = 0, maxBassPeriod = 0, currentHold = 0;
     bool haveUpCrossing = false;
 
-    // Adaptive release, all in the log domain (nepers).
-    double logReleased = 0.0, depthAverage = 0.0, depthCoefficient = 0.0;
+    // Adaptive release, in the log domain (nepers).
+    double depthCoefficient = 0.0;
 
-    SlidingMinimum minimum;
-    Box box1, box2;
+    // One chain per channel; only the first while fully linked.
+    std::vector<Chain> chains;
+    bool allChains = false;
+    std::size_t linkedRun = 0, resyncSamples = 0;
+    double currentLink = 1.0;
     float lastGain = 1.0f;
     std::uint64_t safetyCatches = 0;
 

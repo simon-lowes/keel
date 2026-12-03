@@ -22,6 +22,11 @@ namespace keel
     so a safety stage follows whenever there's something to catch: a true-peak
     stage in true-peak mode, or a sample-peak one when oversampling is on.
 
+    Detection weights and M/S link shape what the slow stage reacts to; the
+    stereo link shapes how the fast stage shares gain between channels. None of
+    them filters the audio, so at zero gain reduction the chain still nulls. The
+    safety stage stays linked: it only catches the little that gets past.
+
     Everything for every oversampling factor and detector is built in prepare(),
     so switching between them later allocates nothing. Latency is exact and
     changes with the factor and the true-peak setting.
@@ -42,6 +47,18 @@ public:
         int oversampling = 1;         // 1, 2, 4, 8 or 16
         bool truePeak = false;
         int truePeakFactor = 8;       // detector grid: 4, 8 or 16
+
+        // Fast stage: 1 one gain for all channels; below 1 each channel limits
+        // more on its own, with bass pulling the link back up (lowBandLink).
+        double stereoLink = 1.0;
+        double lowBandLink = 1.0;
+
+        // Slow stage detection: region weights (0..4, 1 neutral) and how much
+        // the side signal counts (0..1). See SlowStage.
+        double lowWeight = 1.0;
+        double midWeight = 1.0;
+        double highWeight = 1.0;
+        double msLink = 1.0;
     };
 
     static constexpr int maxOversampling = 16;

@@ -90,6 +90,30 @@ double PeakLimiter::Box::process (double value) noexcept
     return sum / static_cast<double> (length);
 }
 
+void PeakLimiter::Chain::prepare (std::size_t maxWindow, std::size_t maxBox)
+{
+    minimum.prepare (maxWindow);
+    box1.prepare (maxBox);
+    box2.prepare (maxBox);
+    reset();
+}
+
+void PeakLimiter::Chain::reset() noexcept
+{
+    minimum.reset();
+    box1.reset (1.0);
+    box2.reset (1.0);
+    logReleased = 0.0;
+    depthAverage = 0.0;
+    gain = 1.0f;
+}
+
+void PeakLimiter::Chain::setBoxLength (std::size_t length) noexcept
+{
+    box1.setLength (length);
+    box2.setLength (length);
+}
+
 void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds)
 {
     sampleRate = newSampleRate;
@@ -100,9 +124,14 @@ void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookahe
     // Each box at most (D + 2) / 2 long, so any two together span at most D + 1.
     maxBoxLength = static_cast<std::size_t> ((delaySamples + 2) / 2);
 
-    minimum.prepare (static_cast<std::size_t> (delaySamples) + 1 + maxHoldSamples);
-    box1.prepare (maxBoxLength);
-    box2.prepare (maxBoxLength);
+    const std::size_t maxWindow = static_cast<std::size_t> (delaySamples) + 1 + maxHoldSamples;
+    chains.resize (static_cast<std::size_t> (channelCount));
+    for (auto& chain : chains)
+        chain.prepare (maxWindow, maxBoxLength);
+
+    // Back at full link, the first chain may take over once nothing in any
+    // window or box predates the switch.
+    resyncSamples = maxWindow + 2 * maxBoxLength + 1;
 
     delay.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (delaySamples), 0.0f));
 
@@ -119,15 +148,15 @@ void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookahe
 
 void PeakLimiter::reset() noexcept
 {
-    minimum.reset();
-    box1.reset (1.0);
-    box2.reset (1.0);
-    logReleased = 0.0;
-    depthAverage = 0.0;
+    for (auto& chain : chains)
+        chain.reset();
+    allChains = false;
+    linkedRun = 0;
+    currentLink = 1.0;
     lastGain = 1.0f;
     bassFilter1.reset();
     bassFilter2.reset();
-    bassEnvelope = fullEnvelope = 0.0;
+    bassEnvelope = fullEnvelope = monoEnvelope = 0.0;
     bassPositive = haveUpCrossing = false;
     sampleCounter = lastUpCrossing = bassPeriod = currentHold = 0;
     safetyCatches = 0;
@@ -149,8 +178,8 @@ void PeakLimiter::applySettings() noexcept
     const auto attack = static_cast<std::size_t> (std::max (0.0, std::round (settings.attackSeconds * sampleRate)));
     // The stack of two boxes of length B spans 2B - 1 samples.
     boxLength = std::clamp<std::size_t> ((attack + 2) / 2, 1, maxBoxLength);
-    box1.setLength (boxLength);
-    box2.setLength (boxLength);
+    for (auto& chain : chains)
+        chain.setBoxLength (boxLength);
 
     holdSamples = std::min (maxHoldSamples,
                             static_cast<std::size_t> (std::max (0.0, std::round (settings.holdSeconds * sampleRate))));
@@ -158,12 +187,20 @@ void PeakLimiter::applySettings() noexcept
     releaseSamples = std::max (1.0, settings.releaseSeconds * sampleRate);
 }
 
-std::size_t PeakLimiter::lowEndHoldFor (float linkedPeak, double mono) noexcept
+float PeakLimiter::getChannelGain (int channel) const noexcept
+{
+    if (channel < 0 || channel >= channelCount || chains.empty())
+        return 1.0f;
+    return chains[allChains ? static_cast<std::size_t> (channel) : 0].gain;
+}
+
+void PeakLimiter::analyseBass (float linkedPeak, double mono) noexcept
 {
     const double bass = bassFilter2.process (bassFilter1.process (mono));
     const double bassLevel = std::abs (bass);
     bassEnvelope = std::max (bassLevel, bassEnvelope * envelopeDecay);
     fullEnvelope = std::max (static_cast<double> (linkedPeak), fullEnvelope * envelopeDecay);
+    monoEnvelope = std::max (std::abs (mono), monoEnvelope * envelopeDecay);
 
     // Upward zero crossings with hysteresis; the gap between two is the period.
     const double threshold = crossingHysteresis * bassEnvelope;
@@ -189,11 +226,42 @@ std::size_t PeakLimiter::lowEndHoldFor (float linkedPeak, double mono) noexcept
         bassPeriod = 0;
 
     ++sampleCounter;
+}
 
+std::size_t PeakLimiter::lowEndHold() const noexcept
+{
     if (bassPeriod == 0 || bassEnvelope < bassShareThreshold * fullEnvelope)
         return 0;
 
     return static_cast<std::size_t> (std::lround (settings.lowEndHold * static_cast<double> (bassPeriod)));
+}
+
+double PeakLimiter::bassShare() const noexcept
+{
+    // Against the mono sum the bass was taken from, so a loud channel over a
+    // quiet one still reads as all bass when it is.
+    return monoEnvelope > 0.0 ? std::clamp (bassEnvelope / monoEnvelope, 0.0, 1.0) : 0.0;
+}
+
+float PeakLimiter::smooth (Chain& chain, float needed, std::size_t window, double releaseCoefficient, double adaptivity) noexcept
+{
+    const double held = chain.minimum.push (needed, window);
+
+    // Recover in the log domain (log gain shrinks towards 0), never above the minimum.
+    double coefficient = releaseCoefficient;
+    if (adaptivity > 0.0)
+    {
+        chain.depthAverage = depthCoefficient * chain.depthAverage - (1.0 - depthCoefficient) * chain.logReleased;
+        const double sustained = std::min (1.0, chain.depthAverage / depthForSlowest);
+        const double factor = 1.0 + adaptivity * (slowestReleaseFactor - 1.0) * sustained;
+        coefficient = std::exp (-1.0 / (releaseSamples * factor));
+    }
+    chain.logReleased = std::min (std::log (std::max (held, smallestGain)), chain.logReleased * coefficient);
+    // min() again: exp(log(x)) can round a hair above x.
+    const double released = std::min (held, std::exp (chain.logReleased));
+
+    chain.gain = static_cast<float> (chain.box2.process (chain.box1.process (released)));
+    return chain.gain;
 }
 
 void PeakLimiter::process (float* const* channels, int numChannels, int numSamples) noexcept
@@ -207,6 +275,10 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
     const bool lowEnd = settings.lowEndHold > 0.0;
     const double adaptivity = std::clamp (settings.releaseAdaptivity, 0.0, 1.0);
     const double fixedReleaseCoefficient = std::exp (-1.0 / releaseSamples);
+    const double stereoLink = std::clamp (settings.stereoLink, 0.0, 1.0);
+    const double lowBandLink = std::clamp (settings.lowBandLink, 0.0, 1.0);
+    const bool linked = stereoLink >= 1.0 || used < 2;
+    const bool bassForLink = ! linked && lowBandLink > 0.0;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -219,34 +291,71 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
             sum += channels[ch][i];
         }
 
+        if (lowEnd || bassForLink)
+            analyseBass (peak, sum / std::max (used, 1));
+
         std::size_t hold = holdSamples;
         if (lowEnd)
-            hold = std::min (maxHoldSamples, std::max (hold, lowEndHoldFor (peak, sum / std::max (used, 1))));
+            hold = std::min (maxHoldSamples, std::max (hold, lowEndHold()));
         currentHold = hold;
+        const std::size_t window = static_cast<std::size_t> (delaySamples) + 1 + hold;
 
         float needed = peak > ceiling ? ceiling / peak : 1.0f;
         if (gainLimit != nullptr)
             needed = std::min (needed, gainLimit[i]);
-        const double held = minimum.push (needed, static_cast<std::size_t> (delaySamples) + 1 + hold);
 
-        // Recover in the log domain (log gain shrinks towards 0), never above the minimum.
-        double coefficient = fixedReleaseCoefficient;
-        if (adaptivity > 0.0)
+        // Which chains run (see the class comment).
+        if (! linked)
         {
-            depthAverage = depthCoefficient * depthAverage - (1.0 - depthCoefficient) * logReleased;
-            const double sustained = std::min (1.0, depthAverage / depthForSlowest);
-            const double factor = 1.0 + adaptivity * (slowestReleaseFactor - 1.0) * sustained;
-            coefficient = std::exp (-1.0 / (releaseSamples * factor));
+            if (! allChains)
+                for (std::size_t ch = 1; ch < chains.size(); ++ch)
+                    chains[ch] = chains[0]; // same sizes, so no allocation
+            allChains = true;
+            linkedRun = 0;
         }
-        logReleased = std::min (std::log (std::max (held, smallestGain)), logReleased * coefficient);
-        // min() again: exp(log(x)) can round a hair above x.
-        const double released = std::min (held, std::exp (logReleased));
+        else if (allChains && ++linkedRun > resyncSamples)
+        {
+            allChains = false;
+        }
 
-        const auto gain = static_cast<float> (box2.process (box1.process (released)));
-        lastGain = gain;
+        float gains[16];
+        if (allChains)
+        {
+            const double link = linked ? 1.0 : stereoLink + (1.0 - stereoLink) * lowBandLink * (bassForLink ? bassShare() : 0.0);
+            currentLink = link;
+            const double logLinked = std::log (static_cast<double> (std::max (needed, 1.0e-9f)));
+
+            lastGain = 1.0f;
+            for (int ch = 0; ch < used; ++ch)
+            {
+                const float level = std::abs (channels[ch][i]);
+                float own = level > ceiling ? ceiling / level : 1.0f;
+                if (gainLimit != nullptr)
+                    own = std::min (own, gainLimit[i]);
+
+                float blended = needed;
+                if (link < 1.0 && own > needed)
+                {
+                    const double mix = (1.0 - link) * std::log (static_cast<double> (own)) + link * logLinked;
+                    // Never above what the channel needs, whatever the rounding.
+                    blended = std::min (own, static_cast<float> (std::exp (mix)));
+                }
+
+                const float g = smooth (chains[static_cast<std::size_t> (ch)], blended, window, fixedReleaseCoefficient, adaptivity);
+                if (ch < 16)
+                    gains[ch] = g;
+                lastGain = std::min (lastGain, g);
+            }
+        }
+        else
+        {
+            currentLink = 1.0;
+            lastGain = smooth (chains[0], needed, window, fixedReleaseCoefficient, adaptivity);
+        }
 
         for (int ch = 0; ch < used; ++ch)
         {
+            const float gain = allChains && ch < 16 ? gains[ch] : lastGain;
             auto& line = delay[static_cast<std::size_t> (ch)];
             const float delayed = line[static_cast<std::size_t> (delayWrite)];
             line[static_cast<std::size_t> (delayWrite)] = channels[ch][i];

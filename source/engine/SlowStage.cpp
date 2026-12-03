@@ -23,6 +23,8 @@ void SlowStage::prepare (double newSampleRate) noexcept
 {
     sampleRate = newSampleRate;
     depthCoefficient = std::exp (-1.0 / (depthAverageSeconds * sampleRate));
+    for (auto& splitter : splitters)
+        splitter.prepare (sampleRate);
     applySettings();
     reset();
 }
@@ -32,6 +34,7 @@ void SlowStage::reset() noexcept
     envelope = 0.0;
     depthAverage = 0.0;
     lastGain = 1.0f;
+    splittersFresh = false;
 }
 
 void SlowStage::setSettings (const Settings& newSettings) noexcept
@@ -45,6 +48,34 @@ void SlowStage::applySettings() noexcept
     logCeiling = std::log (std::max (settings.ceiling, 1.0e-6));
     attackCoefficient = std::exp (-1.0 / std::max (1.0, settings.attackSeconds * sampleRate));
     releaseSamples = std::max (1.0, settings.releaseSeconds * sampleRate);
+
+    lowWeight = std::clamp (settings.lowWeight, 0.0, 4.0);
+    midWeight = std::clamp (settings.midWeight, 0.0, 4.0);
+    highWeight = std::clamp (settings.highWeight, 0.0, 4.0);
+    msLink = std::clamp (settings.msLink, 0.0, 1.0);
+    splitBands = lowWeight != 1.0 || midWeight != 1.0 || highWeight != 1.0;
+    weightedDetection = splitBands || msLink != 1.0;
+}
+
+double SlowStage::detectorLevel (float* const* channels, int numChannels, int i) noexcept
+{
+    auto weigh = [this] (std::size_t index, double x)
+    {
+        const double level = std::abs (x);
+        return splitBands ? level * splitters[index].weightFactor (x, lowWeight, midWeight, highWeight) : level;
+    };
+
+    if (numChannels == 1)
+        return weigh (0, channels[0][i]);
+
+    // Exact in double: sums and halves of two floats.
+    const double left = channels[0][i], right = channels[1][i];
+    double level = weigh (0, 0.5 * (left + right)) + msLink * weigh (1, 0.5 * (left - right));
+
+    // Any channels past the first two count as they are.
+    for (int ch = 2; ch < numChannels; ++ch)
+        level = std::max (level, static_cast<double> (std::abs (channels[ch][i])));
+    return level;
 }
 
 void SlowStage::process (float* const* channels, int numChannels, int numSamples) noexcept
@@ -60,11 +91,26 @@ void SlowStage::process (float* const* channels, int numChannels, int numSamples
 
     for (int i = 0; i < numSamples; ++i)
     {
-        float peak = 0.0f;
-        for (int ch = 0; ch < numChannels; ++ch)
-            peak = std::max (peak, std::abs (channels[ch][i]));
+        double level = 0.0;
+        if (weightedDetection && numChannels > 0)
+        {
+            // Filters that have been idle start from rest, not from stale state.
+            if (splitBands && ! splittersFresh)
+                for (auto& splitter : splitters)
+                    splitter.reset();
+            splittersFresh = splitBands;
+            level = detectorLevel (channels, numChannels, i);
+        }
+        else
+        {
+            float peak = 0.0f;
+            for (int ch = 0; ch < numChannels; ++ch)
+                peak = std::max (peak, std::abs (channels[ch][i]));
+            level = peak;
+            splittersFresh = false;
+        }
 
-        const double over = peak > 0.0f ? std::max (0.0, std::log (static_cast<double> (peak)) - logCeiling) : 0.0;
+        const double over = level > 0.0 ? std::max (0.0, std::log (level) - logCeiling) : 0.0;
 
         if (over > envelope)
         {
