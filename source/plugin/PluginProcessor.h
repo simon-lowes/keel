@@ -77,6 +77,12 @@ private:
     std::atomic<float>* lowEndHoldParam = nullptr;
     std::atomic<float>* releaseAdaptParam = nullptr;
     std::atomic<float>* rideParam = nullptr;
+    std::atomic<float>* stereoLinkParam = nullptr;
+    std::atomic<float>* lowBandLinkParam = nullptr;
+    std::atomic<float>* lowWeightParam = nullptr;
+    std::atomic<float>* midWeightParam = nullptr;
+    std::atomic<float>* highWeightParam = nullptr;
+    std::atomic<float>* msLinkParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

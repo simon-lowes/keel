@@ -17,6 +17,12 @@ namespace
     const juce::ParameterID lowEndHoldId { "lowEndHold", 1 };
     const juce::ParameterID releaseAdaptId { "releaseAdapt", 1 };
     const juce::ParameterID rideId { "ride", 1 };
+    const juce::ParameterID stereoLinkId { "stereoLink", 1 };
+    const juce::ParameterID lowBandLinkId { "lowBandLink", 1 };
+    const juce::ParameterID lowWeightId { "lowWeight", 1 };
+    const juce::ParameterID midWeightId { "midWeight", 1 };
+    const juce::ParameterID highWeightId { "highWeight", 1 };
+    const juce::ParameterID msLinkId { "msLink", 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
@@ -65,6 +71,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // Share of the work a slow, gentle gain ride takes before the peak stage.
     layout.add (std::make_unique<Float> (rideId, "Ride", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 0.0f,
                                          Attributes().withLabel ("%")));
+
+    // M4. Defaults reproduce the earlier behaviour exactly (fully linked, neutral detection).
+    // How much the channels share one gain; below 100% each limits more on its own.
+    layout.add (std::make_unique<Float> (stereoLinkId, "Stereo Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 100.0f,
+                                         Attributes().withLabel ("%")));
+    // How far bass pulls the stereo link back towards 100%, keeping the low end centred.
+    layout.add (std::make_unique<Float> (lowBandLinkId, "Low-band Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 100.0f,
+                                         Attributes().withLabel ("%")));
+    // How strongly each region drives the ride (detection only; the gain stays wideband).
+    const juce::NormalisableRange<float> weightRange { -12.0f, 12.0f, 0.1f };
+    layout.add (std::make_unique<Float> (lowWeightId, "Low Detection", weightRange, 0.0f, Attributes().withLabel ("dB")));
+    layout.add (std::make_unique<Float> (midWeightId, "Mid Detection", weightRange, 0.0f, Attributes().withLabel ("dB")));
+    layout.add (std::make_unique<Float> (highWeightId, "High Detection", weightRange, 0.0f, Attributes().withLabel ("dB")));
+    // How much the side signal counts in the ride's detection.
+    layout.add (std::make_unique<Float> (msLinkId, "M/S Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 100.0f,
+                                         Attributes().withLabel ("%")));
     return layout;
 }
 
@@ -85,6 +107,12 @@ KeelProcessor::KeelProcessor()
     lowEndHoldParam = parameters.getRawParameterValue (lowEndHoldId.getParamID());
     releaseAdaptParam = parameters.getRawParameterValue (releaseAdaptId.getParamID());
     rideParam = parameters.getRawParameterValue (rideId.getParamID());
+    stereoLinkParam = parameters.getRawParameterValue (stereoLinkId.getParamID());
+    lowBandLinkParam = parameters.getRawParameterValue (lowBandLinkId.getParamID());
+    lowWeightParam = parameters.getRawParameterValue (lowWeightId.getParamID());
+    midWeightParam = parameters.getRawParameterValue (midWeightId.getParamID());
+    highWeightParam = parameters.getRawParameterValue (highWeightId.getParamID());
+    msLinkParam = parameters.getRawParameterValue (msLinkId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -108,6 +136,12 @@ LimiterChain::Settings KeelProcessor::readSettings() const noexcept
     settings.lowEndHold = lowEndHoldParam->load() / 100.0;
     settings.releaseAdaptivity = releaseAdaptParam->load() / 100.0;
     settings.ride = rideParam->load() / 100.0;
+    settings.stereoLink = stereoLinkParam->load() / 100.0;
+    settings.lowBandLink = lowBandLinkParam->load() / 100.0;
+    settings.lowWeight = juce::Decibels::decibelsToGain (static_cast<double> (lowWeightParam->load()), -1000.0);
+    settings.midWeight = juce::Decibels::decibelsToGain (static_cast<double> (midWeightParam->load()), -1000.0);
+    settings.highWeight = juce::Decibels::decibelsToGain (static_cast<double> (highWeightParam->load()), -1000.0);
+    settings.msLink = msLinkParam->load() / 100.0;
     return settings;
 }
 

@@ -93,6 +93,8 @@ void LimiterChain::applySettings (bool structural) noexcept
     peakSettings.releaseSeconds = settings.releaseSeconds;
     peakSettings.lowEndHold = settings.lowEndHold;
     peakSettings.releaseAdaptivity = settings.releaseAdaptivity;
+    peakSettings.stereoLink = settings.stereoLink;
+    peakSettings.lowBandLink = settings.lowBandLink;
     peak->setSettings (peakSettings);
 
     SlowStage::Settings slowSettings;
@@ -100,6 +102,10 @@ void LimiterChain::applySettings (bool structural) noexcept
     slowSettings.amount = settings.ride;
     slowSettings.releaseSeconds = settings.rideReleaseSeconds;
     slowSettings.releaseAdaptivity = settings.releaseAdaptivity;
+    slowSettings.lowWeight = settings.lowWeight;
+    slowSettings.midWeight = settings.midWeight;
+    slowSettings.highWeight = settings.highWeight;
+    slowSettings.msLink = settings.msLink;
     slowStage.setSettings (slowSettings);
 
     if (safety != nullptr)
