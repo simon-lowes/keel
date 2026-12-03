@@ -17,7 +17,7 @@ double TruePeakStage::marginFor (int detectFactor) noexcept
     return std::cos (sigma / (2.0 * detectFactor)) * (1.0 - 1.0e-4);
 }
 
-void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSize, int detectFactor)
+void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSize, int detectFactor, double maxHoldSeconds)
 {
     factor = std::max (detectFactor, 1);
     channelCount = std::max (numChannels, 1);
@@ -41,7 +41,7 @@ void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSiz
     delay.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (std::max (delayLength, 1)), 0.0f));
     gainLimit.assign (static_cast<std::size_t> (maxBlock), 1.0f);
 
-    limiter.prepare (sampleRate, channelCount, lookaheadSeconds, 0.0);
+    limiter.prepare (sampleRate, channelCount, lookaheadSeconds, maxHoldSeconds);
     setCeiling (ceiling);
     reset();
 }
@@ -59,12 +59,23 @@ void TruePeakStage::reset() noexcept
 void TruePeakStage::setCeiling (double linearCeiling) noexcept
 {
     ceiling = std::max (linearCeiling, 1.0e-6);
+    applyLimiterSettings();
+}
 
+void TruePeakStage::setLowEndHold (double amount) noexcept
+{
+    lowEndHold = amount;
+    applyLimiterSettings();
+}
+
+void TruePeakStage::applyLimiterSettings() noexcept
+{
     PeakLimiter::Settings settings;
     settings.ceiling = ceiling;
     settings.attackSeconds = lookaheadSeconds;
     settings.holdSeconds = 0.0;
     settings.releaseSeconds = releaseSeconds;
+    settings.lowEndHold = lowEndHold;
     limiter.setSettings (settings);
 }
 

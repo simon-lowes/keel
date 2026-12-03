@@ -26,6 +26,19 @@ namespace keel
     lowers m, which keeps that true. Box lengths are each capped at (D+2)/2, so
     changing the attack mid-stream keeps the bound too. Tests check it.
 
+    Low-end hold: a band below about 180 Hz is split off the linked detector
+    signal (sidechain only), and the time between its upward zero crossings
+    gives the bass period. While bass is a large part of the signal, the hold
+    is stretched to a share of that period, so the gain stays flat across a bass
+    cycle instead of following its waveform (which is what makes a limiter
+    distort bass). A longer hold only widens the minimum window, so the
+    ceiling argument above is untouched.
+
+    Adaptive release: the recovery slows (up to 5x) the longer and deeper gain
+    reduction has been, so a lone transient springs back quickly while sustained
+    limiting doesn't pump. Release only ever lowers the gain less, never raises it
+    past the minimum, so this can't affect the ceiling either.
+
     Real-time safe: prepare() allocates; nothing else does.
 */
 class PeakLimiter
@@ -37,6 +50,8 @@ public:
         double attackSeconds = 0.0015; // clamped to the look-ahead
         double holdSeconds = 0.0;      // extra time the gain stays down after a peak
         double releaseSeconds = 0.05;  // time constant of the recovery
+        double lowEndHold = 0.0;       // 0..1: hold for this share of the bass period (0 off)
+        double releaseAdaptivity = 0.0; // 0..1: how much sustained reduction slows the release
     };
 
     /** lookaheadSeconds sets the latency, fixed until the next prepare(). */
@@ -58,6 +73,12 @@ public:
     /** Gain applied to the most recent sample (linear). */
     float getCurrentGain() const noexcept { return lastGain; }
 
+    /** Hold in force for the most recent sample, in samples (user hold or low-end hold). */
+    std::size_t getCurrentHoldSamples() const noexcept { return currentHold; }
+
+    /** Bass period the low-end hold measured most recently, in samples (0: none found). */
+    std::size_t getBassPeriodSamples() const noexcept { return bassPeriod; }
+
     /** Samples the last-resort clamp had to catch by more than float rounding (should stay 0). */
     std::uint64_t getSafetyCatches() const noexcept { return safetyCatches; }
 
@@ -75,7 +96,17 @@ private:
         void resync() noexcept;
     };
 
+    /** Second-order state-variable low-pass (topology-preserving transform), in double. */
+    struct LowPass
+    {
+        double g = 0.0, k = 1.4142135623730951, s1 = 0.0, s2 = 0.0;
+        void setCutoff (double hz, double rate) noexcept;
+        void reset() noexcept { s1 = s2 = 0.0; }
+        double process (double x) noexcept;
+    };
+
     void applySettings() noexcept;
+    std::size_t lowEndHoldFor (float linkedPeak, double mono) noexcept;
 
     double sampleRate = 44100.0;
     int channelCount = 0;
@@ -85,11 +116,20 @@ private:
     Settings settings;
     float ceiling = 1.0f;
     std::size_t holdSamples = 0, boxLength = 1;
-    double releaseCoefficient = 0.0;
+    double releaseSamples = 1.0;
+
+    // Low-end hold.
+    LowPass bassFilter1, bassFilter2;
+    double bassEnvelope = 0.0, fullEnvelope = 0.0, envelopeDecay = 0.0;
+    bool bassPositive = false;
+    std::size_t sampleCounter = 0, lastUpCrossing = 0, bassPeriod = 0, maxBassPeriod = 0, currentHold = 0;
+    bool haveUpCrossing = false;
+
+    // Adaptive release, all in the log domain (nepers).
+    double logReleased = 0.0, depthAverage = 0.0, depthCoefficient = 0.0;
 
     SlidingMinimum minimum;
     Box box1, box2;
-    double released = 1.0;
     float lastGain = 1.0f;
     std::uint64_t safetyCatches = 0;
 

@@ -2,6 +2,7 @@
 
 #include "Oversampler.h"
 #include "PeakLimiter.h"
+#include "SlowStage.h"
 #include "TruePeakStage.h"
 
 #include <array>
@@ -10,7 +11,11 @@
 namespace keel
 {
 
-/** The whole limiter: oversample, fast peak stage, downsample, safety stage.
+/** The whole limiter: slow stage, oversample, fast peak stage, downsample,
+    safety stage.
+
+    The slow stage rides the level gently at the base rate (no latency), then the
+    fast stage catches whatever peaks remain.
 
     The peak stage runs at the oversampled rate, so it already catches most of
     what lies between base-rate samples. Downsampling can still overshoot a little,
@@ -30,6 +35,10 @@ public:
         double attackSeconds = 0.0015;
         double holdSeconds = 0.0;
         double releaseSeconds = 0.05;
+        double lowEndHold = 0.0;        // 0..1, see PeakLimiter
+        double releaseAdaptivity = 0.0; // 0..1, both stages
+        double ride = 0.0;              // 0..1: slow stage amount
+        double rideReleaseSeconds = 0.25;
         int oversampling = 1;         // 1, 2, 4, 8 or 16
         bool truePeak = false;
         int truePeakFactor = 8;       // detector grid: 4, 8 or 16
@@ -51,8 +60,11 @@ public:
     /** Latency the given settings would have (for reporting before switching). */
     int latencyFor (const Settings& candidate) const noexcept;
 
-    /** Main-stage gain applied most recently (linear). */
+    /** Total gain (slow times fast stage) applied most recently (linear). */
     float getCurrentGain() const noexcept;
+
+    /** The fast stage now in use (for its hold and bass-period readouts). */
+    const PeakLimiter& getPeakStage() const noexcept { return *peak; }
 
     std::uint64_t getSafetyCatches() const noexcept;
 
@@ -67,6 +79,7 @@ private:
     int channelCount = 1, maxBlock = 512, lookaheadBase = 1;
 
     Settings settings;
+    SlowStage slowStage;
     Oversampler oversampler;
     std::array<PeakLimiter, 5> peakStages;     // one per oversampling factor
     std::array<TruePeakStage, 4> safetyStages; // one per detector factor

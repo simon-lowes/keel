@@ -74,6 +74,9 @@ private:
     std::atomic<float>* oversamplingParam = nullptr;
     std::atomic<float>* truePeakParam = nullptr;
     std::atomic<float>* truePeakGridParam = nullptr;
+    std::atomic<float>* lowEndHoldParam = nullptr;
+    std::atomic<float>* releaseAdaptParam = nullptr;
+    std::atomic<float>* rideParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

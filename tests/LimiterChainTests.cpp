@@ -137,6 +137,9 @@ TEST_CASE ("LimiterChain holds the true-peak ceiling over a long random run", "[
         s.attackSeconds = 0.005 * unit (random);
         s.holdSeconds = 0.05 * unit (random);
         s.releaseSeconds = 0.0005 + unit (random);
+        s.lowEndHold = unit (random) < 0.5 ? 0.0 : unit (random);
+        s.releaseAdaptivity = unit (random);
+        s.ride = unit (random) < 0.5 ? 0.0 : unit (random);
         chain.setSettings (s);
         CAPTURE (run, sampleRate, s.oversampling, s.truePeakFactor, s.ceiling);
 
