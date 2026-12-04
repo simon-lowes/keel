@@ -82,12 +82,19 @@ public:
         // Dither to a word length at the very end. 0: off (the default).
         int ditherBits = 0;
         bool ditherShaping = false;
+        // With shaping on: 0 gentle (first-order, how Keel always shaped), 1 hearing
+        // (follows the threshold of hearing; see Dither).
+        int ditherShape = 0;
     };
 
     /** How far under the ceiling the limiter aims when dither is on, in LSBs:
         dither moves a sample at most Dither::deviationLsb, so this leaves room
         for that and for the peaks it adds between samples. */
     static constexpr double ditherMarginLsb = 8.0;
+    /** The same for the hearing shape, which moves a sample further (Dither::hearingDeviationLsb). */
+    static constexpr double hearingDitherMarginLsb = 24.0;
+
+    static Dither::Shape ditherShapeFor (const Settings& s) noexcept;
 
     /** The level the limiting stages aim for (the ceiling, less room for dither). */
     static double limitTargetFor (const Settings& s) noexcept;

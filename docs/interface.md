@@ -61,10 +61,21 @@ is never retuned, and new sounds arrive as new styles.
 
 ## Dither (`source/engine/Dither.h`)
 
-Off, 24, 20 or 16 bits, TPDF, with optional first-order noise shaping
-("Shaped"). Output lands exactly on the word length's grid. With dither on the
-limiter aims 8 LSB under the ceiling, so the ceiling (and true-peak ceiling)
-still holds; at 16 bits that is 0.002 dB.
+Off, 24, 20 or 16 bits, TPDF, with optional noise shaping ("Shaped") in one of
+two shapes ("Noise Shape"):
+
+- **Gentle** (the default, and how Keel always shaped): first order, 1 − z⁻¹.
+- **Hearing**: a 9th-order error filter fitted, per sample rate, to the
+  threshold of hearing (linear prediction on its inverse, held to a 30 dB
+  range). At 16 bits it lowers the ITU-R 468-weighted noise floor by 4.6 dB at
+  44.1 kHz, 5.5 dB at 48 kHz and 11.8 dB at 96 kHz against flat TPDF (Gentle:
+  0.6, 1.3 and 6.9 dB). The price is more energy above about 15 kHz: the
+  unweighted floor rises 7.8 dB and the A-weighted one 3.3 dB at 44.1 kHz.
+
+Output lands exactly on the word length's grid. With dither on the limiter aims
+8 LSB under the ceiling (24 LSB with Hearing, which moves a sample up to 12 LSB),
+so the ceiling (and true-peak ceiling) still holds; at 16 bits that is 0.002 dB
+(0.006 dB with Hearing).
 
 ## Fine peaks (`source/engine/PeakLimiter.h`)
 

@@ -34,6 +34,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     lookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
 
     slowStage.prepare (sampleRate);
+    dither.prepare (sampleRate);
     clipper.prepare (channelCount);
     oversampler.prepare (channelCount, maxBlock, maxOversampling);
 
@@ -66,7 +67,17 @@ void LimiterChain::reset() noexcept
 
 double LimiterChain::limitTargetFor (const Settings& s) noexcept
 {
-    return s.ditherBits > 0 ? s.ceiling - ditherMarginLsb * Dither::lsbFor (s.ditherBits) : s.ceiling;
+    if (s.ditherBits <= 0)
+        return s.ceiling;
+    const double margin = ditherShapeFor (s) == Dither::Shape::hearing ? hearingDitherMarginLsb : ditherMarginLsb;
+    return s.ceiling - margin * Dither::lsbFor (s.ditherBits);
+}
+
+Dither::Shape LimiterChain::ditherShapeFor (const Settings& s) noexcept
+{
+    if (! s.ditherShaping)
+        return Dither::Shape::flat;
+    return s.ditherShape == 1 ? Dither::Shape::hearing : Dither::Shape::gentle;
 }
 
 void LimiterChain::setSettings (const Settings& newSettings) noexcept
@@ -120,7 +131,7 @@ void LimiterChain::applySettings (bool structural) noexcept
     clipper.setOrder (settings.clipOrder);
 
     dither.setBits (settings.ditherBits);
-    dither.setShaping (settings.ditherShaping);
+    dither.setShape (ditherShapeFor (settings));
 
     SlowStage::Settings slowSettings;
     slowSettings.ceiling = target;

@@ -167,6 +167,22 @@ Noise floor on digital silence (RMS, unweighted, 48 kHz). TPDF dither plus round
 | 24-bit | off | −144.5 dBFS | −144.5 dBFS |
 | 24-bit | on | −141.5 dBFS | −144.5 dBFS |
 
+### Noise shapes, 16-bit
+
+Noise floor on digital silence, RMS in dBFS: unweighted, A-weighted (IEC 61672-1) and ITU-R BS.468-weighted (table values, 0 dB at 1 kHz; the weighting made for how audible noise is). Lower is quieter. Hearing follows the threshold of hearing, so it moves noise above about 15 kHz, where A-weighting still counts it and 468 mostly doesn't.
+
+| Rate | Shape | Unweighted | A-weighted | ITU-R 468 | 468 vs flat |
+|---|---|---|---|---|---|
+| 44.1 kHz | flat | −96.3 | −98.7 | −89.5 | 0.0 dB |
+| 44.1 kHz | gentle | −93.3 | −98.5 | −90.2 | −0.6 dB |
+| 44.1 kHz | hearing | −88.5 | −95.4 | −94.2 | −4.6 dB |
+| 48.0 kHz | flat | −96.3 | −99.0 | −89.9 | 0.0 dB |
+| 48.0 kHz | gentle | −93.3 | −99.1 | −91.2 | −1.3 dB |
+| 48.0 kHz | hearing | −89.0 | −96.3 | −95.4 | −5.5 dB |
+| 96.0 kHz | flat | −96.3 | −101.9 | −92.9 | 0.0 dB |
+| 96.0 kHz | gentle | −93.3 | −105.7 | −99.8 | −6.9 dB |
+| 96.0 kHz | hearing | −92.1 | −103.8 | −104.7 | −11.8 dB |
+
 ## CPU
 
 Time to process 10 s of stereo music-like material (a sum of sines driven about 6 dB into the limiter) at 44.1 kHz in 512-sample blocks, as a share of one core of the machine that made this report (CI: a shared cloud runner, so treat figures as relative; the best of three runs). Clear style otherwise. Lower is better.

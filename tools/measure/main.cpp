@@ -736,6 +736,37 @@ namespace
                     check (std::abs (20.0 * std::log10 (rms / theory)) < 0.3, "dither noise level at " + std::to_string (bits) + " bits");
             }
         out << "\n";
+
+        out << "### Noise shapes, 16-bit\n\n"
+            << "Noise floor on digital silence, RMS in dBFS: unweighted, A-weighted (IEC 61672-1) and ITU-R BS.468-weighted "
+            << "(table values, 0 dB at 1 kHz; the weighting made for how audible noise is). Lower is quieter. Hearing follows the "
+            << "threshold of hearing, so it moves noise above about 15 kHz, where A-weighting still counts it and 468 mostly doesn't.\n\n"
+            << "| Rate | Shape | Unweighted | A-weighted | ITU-R 468 | 468 vs flat |\n|---|---|---|---|---|---|\n";
+        for (double rate : { 44100.0, 48000.0, 96000.0 })
+        {
+            double flat468 = 0.0, gentle468 = 0.0;
+            for (auto shape : { keel::Dither::Shape::flat, keel::Dither::Shape::gentle, keel::Dither::Shape::hearing })
+            {
+                keel::Dither dither;
+                dither.prepare (rate);
+                dither.setBits (16);
+                dither.setShape (shape);
+                std::vector<float> x (8 * keel::test::imdFftSize, 0.0f);
+                float* p[] = { x.data() };
+                dither.process (p, 1, static_cast<int> (x.size()), 1.0);
+                const auto levels = keel::test::noiseLevels (x, rate);
+                if (shape == keel::Dither::Shape::flat)
+                    flat468 = levels.itu468;
+                if (shape == keel::Dither::Shape::gentle)
+                    gentle468 = levels.itu468;
+                const char* name = shape == keel::Dither::Shape::flat ? "flat" : shape == keel::Dither::Shape::gentle ? "gentle" : "hearing";
+                out << "| " << fixed (rate / 1000.0, 1) << " kHz | " << name << " | " << fixed (levels.unweighted, 1) << " | "
+                    << fixed (levels.aWeighted, 1) << " | " << fixed (levels.itu468, 1) << " | " << fixed (levels.itu468 - flat468, 1) << " dB |\n";
+                if (shape == keel::Dither::Shape::hearing)
+                    check (levels.itu468 < gentle468 - 3.0, "hearing noise shape lowers the 468-weighted floor past gentle");
+            }
+        }
+        out << "\n";
     }
 }
 

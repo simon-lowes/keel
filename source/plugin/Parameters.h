@@ -34,6 +34,8 @@ namespace keel::ids
     // M7: dither.
     inline constexpr const char* dither = "dither";
     inline constexpr const char* ditherShaping = "ditherShaping";
+    // Which shape Shaped uses: Gentle (first-order, as before) or Hearing.
+    inline constexpr const char* ditherShape = "ditherShape";
 
     // Fine peak detection in the fast stage.
     inline constexpr const char* finePeaks = "finePeaks";

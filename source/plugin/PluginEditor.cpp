@@ -136,6 +136,7 @@ namespace keel
             { ids::finePeaks, "Fine peaks: also catches the crest between samples, so steady high frequencies don't make the gain wobble." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::ditherShaping, "Shaped: moves the dither's hiss away from the frequencies hearing is most sensitive to." },
+            { ids::ditherShape, "Shape: Gentle tilts the hiss up a little; Hearing follows the threshold of hearing, about 4 dB quieter by ITU-R 468 at 44.1 kHz, with more energy above 15 kHz." },
             { "style", "Style: a starting point that sets the detailed controls. Macros and the Advanced panel adjust from there." },
             { "latency", "Latency: exactly what Keel reports to your host for these settings. The ride stage adds none." },
             { "history", "Gain reduction over the last ten seconds." },
@@ -181,6 +182,7 @@ namespace keel
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
         addCombo (preview, ids::preview, previewAttachment);
         addCombo (dither, ids::dither, ditherAttachment);
+        addCombo (ditherShape, ids::ditherShape, ditherShapeAttachment);
         addCombo (deliveryCheck, ids::deliveryCheck, deliveryAttachment);
 
         addAndMakeVisible (ditherShaping);
@@ -566,8 +568,9 @@ namespace keel
         finePeaks.setBounds (436, 70, 100, 24);
         oversampling.setBounds (276, 104, 150, 24);
         truePeakGrid.setBounds (276, 138, 150, 24);
-        dither.setBounds (276, 172, 150, 24);
-        ditherShaping.setBounds (436, 172, 100, 24);
+        dither.setBounds (276, 172, 124, 24);
+        ditherShaping.setBounds (404, 172, 66, 24);
+        ditherShape.setBounds (472, 172, 74, 24);
         style.setBounds (100, 220, 140, 24);
         styleExplanation.setBounds (248, 220, 296, 24);
         layoutKnobRow ({ 16, 254, 520, 142 }, { ids::punchDensity, ids::lowEndStability, ids::edge });
