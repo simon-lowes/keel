@@ -35,6 +35,7 @@ namespace
     const juce::ParameterID previewTargetId { ids::previewTarget, 1 };
     const juce::ParameterID ditherId { ids::dither, 1 };
     const juce::ParameterID ditherShapingId { ids::ditherShaping, 1 };
+    const juce::ParameterID finePeaksId { ids::finePeaks, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
@@ -129,6 +130,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     layout.add (std::make_unique<juce::AudioParameterChoice> (ditherId, "Dither",
                                                               juce::StringArray { "No dither", "Dither 24-bit", "Dither 20-bit", "Dither 16-bit" }, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (ditherShapingId, "Noise Shaping", false));
+
+    // The fast stage also catches the crest between its samples, so steady high
+    // frequencies don't make the gain wobble. Off by default: earlier sessions sound the same.
+    layout.add (std::make_unique<juce::AudioParameterBool> (finePeaksId, "Fine Peaks", false));
     return layout;
 }
 
@@ -165,6 +170,7 @@ KeelProcessor::KeelProcessor()
     previewTargetParam = parameters.getRawParameterValue (previewTargetId.getParamID());
     ditherParam = parameters.getRawParameterValue (ditherId.getParamID());
     ditherShapingParam = parameters.getRawParameterValue (ditherShapingId.getParamID());
+    finePeaksParam = parameters.getRawParameterValue (finePeaksId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -198,6 +204,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.clipKnee = clipKneeParam->load() / 100.0;
     settings.ditherBits = ditherWordLengths[juce::jlimit (0, 3, juce::roundToInt (ditherParam->load()))];
     settings.ditherShaping = ditherShapingParam->load() > 0.5f;
+    settings.finePeaks = finePeaksParam->load() > 0.5f;
     return settings;
 }
 

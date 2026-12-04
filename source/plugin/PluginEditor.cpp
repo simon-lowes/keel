@@ -101,6 +101,7 @@ namespace keel
             { ids::preview, "Streaming preview: plays the master as services normalise it. The meters still show the real master." },
             { ids::previewTarget, "Preview target: the loudness the preview normalises to." },
             { ids::dither, "Dither: reduces to a word length with TPDF dither, for 16- or 24-bit masters. Use it once, last." },
+            { ids::finePeaks, "Fine peaks: also catches the crest between samples, so steady high frequencies don't make the gain wobble." },
             { ids::ditherShaping, "Shaped: moves the dither's hiss away from the frequencies hearing is most sensitive to." },
             { "style", "Style: a starting point that sets the detailed controls. Macros and the Advanced panel adjust from there." },
             { "latency", "Latency: exactly what Keel reports to your host for these settings. The ride stage adds none." },
@@ -137,6 +138,11 @@ namespace keel
         truePeakAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::truePeak, truePeak);
         truePeak.getProperties().set (helpProperty, explanationFor (ids::truePeak));
         controls[ids::truePeak] = &truePeak;
+
+        addAndMakeVisible (finePeaks);
+        finePeaksAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::finePeaks, finePeaks);
+        finePeaks.getProperties().set (helpProperty, explanationFor (ids::finePeaks));
+        controls[ids::finePeaks] = &finePeaks;
 
         addCombo (oversampling, ids::oversampling, oversamplingAttachment);
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
@@ -509,6 +515,7 @@ namespace keel
         // Main controls.
         layoutKnobRow ({ 16, 56, 240, 150 }, { ids::input, ids::ceiling });
         truePeak.setBounds (276, 70, 160, 24);
+        finePeaks.setBounds (436, 70, 100, 24);
         oversampling.setBounds (276, 104, 150, 24);
         truePeakGrid.setBounds (276, 138, 150, 24);
         dither.setBounds (276, 172, 150, 24);

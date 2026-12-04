@@ -56,6 +56,19 @@ namespace keel
     and only then does the first one take over again: until then its state may
     not suit the other channels.
 
+    Fine peaks (off by default): a sampled peak reads low by however far the
+    waveform's crest falls from the nearest sample, which depends on where the
+    samples happen to land. On steady high-frequency content that changes slowly
+    as the crest drifts against the sample grid, and the gain follows it: a slow
+    wobble that puts sidebands around the tone. With fine peaks on, at every
+    local maximum of |x| the detector fits A cos(w (t - t0)) through the three
+    samples around it (exact for a sinusoid, whatever the sample phase) and asks
+    for the gain the crest A needs, at the sample after the maximum (it's only
+    known then). The estimate is capped at what a signal band-limited to
+    maxStepRadians could reach. This only ever adds lower needs to the minimum,
+    so the ceiling argument above is untouched; at oversampled rates the gain
+    then barely depends on the sample phase.
+
     Real-time safe: prepare() allocates; nothing else does.
 */
 class PeakLimiter
@@ -71,10 +84,19 @@ public:
         double releaseAdaptivity = 0.0; // 0..1: how much sustained reduction slows the release
         double stereoLink = 1.0;       // 0..1: 1 one gain for all channels, 0 each its own
         double lowBandLink = 1.0;      // 0..1: how far bass pushes the link towards 1
+        bool finePeaks = false;        // also catch the peak between samples (see the class comment)
     };
 
-    /** lookaheadSeconds sets the latency, fixed until the next prepare(). */
-    void prepare (double sampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds);
+    /** The peak of a local maximum of |x| at b (neighbours a and c), read off
+        the sinusoid through the three samples; parabolic when the curve is nearly
+        flat. Never below |b| nor above |b| / cosHalfMaxStep (the most a signal
+        band-limited to that step can rise between samples). Exposed for tests. */
+    static float finePeak (float a, float b, float c, double cosHalfMaxStep) noexcept;
+
+    /** lookaheadSeconds sets the latency, fixed until the next prepare().
+        maxStepRadians bounds the signal's highest frequency per sample (for fine
+        peaks; pi at the base rate, pi / factor when oversampled by factor). */
+    void prepare (double sampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds, double maxStepRadians = 3.141592653589793);
     void reset() noexcept;
 
     void setSettings (const Settings& newSettings) noexcept;
@@ -179,6 +201,10 @@ private:
 
     std::vector<std::vector<float>> delay;
     int delayWrite = 0;
+
+    // Fine peaks: the two previous input samples per channel.
+    std::vector<float> previous1, previous2;
+    double cosHalfMaxStep = 0.0;
 };
 
 } // namespace keel

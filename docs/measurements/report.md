@@ -30,6 +30,9 @@ Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up
 | 16× oversampling, true peak 16× | −0.053 | 0 | −0.036 | 0 |
 | 4× oversampling, true peak 8×, 16-bit dither | −0.215 | 0 | −0.135 | 0 |
 | 4× oversampling, true peak 8×, 24-bit dither | −0.213 | 0 | −0.118 | 0 |
+| No oversampling, true peak 8×, fine peaks | −0.213 | 0 | −0.113 | 0 |
+| 4× oversampling, true peak 8×, fine peaks | −0.213 | 0 | −0.152 | 0 |
+| 16× oversampling, true peak 8×, fine peaks | −0.213 | 0 | −0.121 | 0 |
 
 ## Latency and null
 
@@ -47,6 +50,7 @@ Noise 6 dB under the ceiling (so nothing is limited). *Measured* is the delay at
 | 8× oversampling, true peak 8× | 445 | 445 | 10.09 ms | 7.88 ms | −141.0 |
 | 16× oversampling, sample peak | 383 | 383 | 8.68 ms | 7.23 ms | −138.5 |
 | 16× oversampling, true peak 8× | 447 | 447 | 10.14 ms | 7.90 ms | −138.5 |
+| 4× oversampling, true peak 8×, fine peaks | 442 | 442 | 10.02 ms | 7.84 ms | −141.0 |
 
 ## Low-end hold
 
@@ -95,6 +99,26 @@ A drum-like loop (kick, snare, hats, sustained bass; 120 bpm, 48 kHz, 8 s) drive
 | Forward | 4.6 LU | 10.1 dB | 1.90 dB |
 | Wide | 4.2 LU | 10.5 dB | 2.08 dB |
 
+## Fine peaks
+
+The fast stage reading the crest between its samples (off by default; see `source/engine/PeakLimiter.h`), Clear style otherwise, 48 kHz. Without it, the gain on a steady high twin tone follows the sampled crest as it drifts against the sample grid (sidebands about ±3 Hz around each tone); with it, only the crest itself counts. What's left is the twin tone's own true peak changing from beat to beat (sidebands at about ±19 Hz, where its crests and beats realign), which any peak limiter whose release is quicker than that follows. Same methods as above.
+
+| Measure | Off (default) | On |
+|---|---|---|
+| Twin tone, all other, 3 dB over | −48.7 dB | −70.7 dB |
+| Twin tone, difference products, 3 dB over | −103.3 dB | −146.7 dB |
+| Twin tone, all other, 6 dB over | −48.7 dB | −70.7 dB |
+| Twin tone, difference products, 6 dB over | −103.3 dB | −147.0 dB |
+| Twin tone, all other, 12 dB over | −48.7 dB | −70.7 dB |
+| Twin tone, difference products, 12 dB over | −103.3 dB | −147.7 dB |
+| Twin tone, all other, 6 dB over, hold 60 ms | −49.8 dB | −106.9 dB |
+| SMPTE IMD, 6 dB over | −91.5 dB | −98.4 dB |
+| THD+N, 40 Hz, 6 dB over | −149.4 dB | −149.4 dB |
+| THD+N, 1000 Hz, 6 dB over | −147.7 dB | −147.7 dB |
+| Drum loop 8 dB over: loudness gained | 4.32 LU | 4.31 LU |
+| Drum loop 8 dB over: crest factor | 10.31 dB | 10.32 dB |
+| Drum loop 8 dB over: envelope error | 2.09 dB | 2.09 dB |
+
 ## Clipper aliasing
 
 A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA.
@@ -139,17 +163,18 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 
 | Mode | CPU (one core) |
 |---|---|
-| No oversampling, sample peak | 0.16 % |
-| No oversampling, true peak 8× | 1.51 % |
-| 2× oversampling, sample peak | 1.12 % |
-| 2× oversampling, true peak 8× | 2.35 % |
-| 4× oversampling, sample peak | 1.99 % |
-| 4× oversampling, true peak 8× | 3.36 % |
-| 8× oversampling, sample peak | 3.68 % |
-| 8× oversampling, true peak 8× | 4.60 % |
-| 16× oversampling, sample peak | 6.10 % |
-| 16× oversampling, true peak 8× | 7.52 % |
-| 4× oversampling, true peak 8×, Forward style (clipper on) | 3.77 % |
-| 4× oversampling, true peak 8×, Dense style (slow stage on) | 3.82 % |
+| No oversampling, sample peak | 0.19 % |
+| No oversampling, true peak 8× | 1.92 % |
+| 2× oversampling, sample peak | 1.31 % |
+| 2× oversampling, true peak 8× | 3.11 % |
+| 4× oversampling, sample peak | 2.51 % |
+| 4× oversampling, true peak 8× | 3.79 % |
+| 8× oversampling, sample peak | 3.92 % |
+| 8× oversampling, true peak 8× | 6.06 % |
+| 16× oversampling, sample peak | 7.38 % |
+| 16× oversampling, true peak 8× | 8.48 % |
+| 4× oversampling, true peak 8×, Forward style (clipper on) | 4.19 % |
+| 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.48 % |
+| 4× oversampling, true peak 8×, fine peaks | 4.31 % |
 
 Result: all checks passed.

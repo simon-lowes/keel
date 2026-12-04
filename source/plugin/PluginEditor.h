@@ -100,8 +100,8 @@ namespace keel
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> previewAttachment, oversamplingAttachment, gridAttachment;
         juce::Slider previewTarget { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
-        juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" };
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment;
+        juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" }, finePeaks { "Fine peaks" };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment, finePeaksAttachment;
         juce::ComboBox dither, style;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment;
         juce::Label styleExplanation;

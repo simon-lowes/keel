@@ -34,4 +34,7 @@ namespace keel::ids
     // M7: dither.
     inline constexpr const char* dither = "dither";
     inline constexpr const char* ditherShaping = "ditherShaping";
+
+    // Fine peak detection in the fast stage.
+    inline constexpr const char* finePeaks = "finePeaks";
 } // namespace keel::ids

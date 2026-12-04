@@ -85,6 +85,8 @@ namespace
         name += s.truePeak ? ", true peak " + std::to_string (s.truePeakFactor) + "×" : ", sample peak";
         if (s.ditherBits > 0)
             name += ", " + std::to_string (s.ditherBits) + "-bit dither";
+        if (s.finePeaks)
+            name += ", fine peaks";
         return name;
     }
 
@@ -107,6 +109,12 @@ namespace
             auto s = mode (4, 8);
             s.ditherBits = bits;
             s.ditherShaping = true;
+            modes.push_back (s);
+        }
+        for (int os : { 1, 4, 16 })
+        {
+            auto s = mode (os, 8);
+            s.finePeaks = true;
             modes.push_back (s);
         }
 
@@ -172,10 +180,15 @@ namespace
             << "input; the null is the largest difference there. Keel reports the measured figure to the host exactly.\n\n"
             << "| Mode | Reported (samples) | Measured (samples) | At 44.1 kHz | At 96 kHz | Null (dBFS) |\n|---|---|---|---|---|---|\n";
 
+        std::vector<LimiterChain::Settings> modes;
         for (int os : { 1, 2, 4, 8, 16 })
             for (int tp : { 0, 8 })
+                modes.push_back (mode (os, tp));
+        modes.push_back (mode (4, 8));
+        modes.back().finePeaks = true;
+
+        for (const auto& s : modes)
             {
-                const auto s = mode (os, tp);
                 const double sampleRate = 44100.0;
                 LimiterChain chain;
                 chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
@@ -397,6 +410,93 @@ namespace
     }
 
     //==========================================================================
+    void finePeaksSection()
+    {
+        out << "## Fine peaks\n\n"
+            << "The fast stage reading the crest between its samples (off by default; see `source/engine/PeakLimiter.h`), "
+            << "Clear style otherwise, 48 kHz. Without it, the gain on a steady high twin tone follows the sampled crest as it "
+            << "drifts against the sample grid (sidebands about ±3 Hz around each tone); with it, only the crest itself counts. "
+            << "What's left is the twin tone's own true peak changing from beat to beat (sidebands at about ±19 Hz, where its "
+            << "crests and beats realign), which any peak limiter whose release is quicker than that follows. Same methods as above.\n\n"
+            << "| Measure | Off (default) | On |\n|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const int samples = keel::test::imdFftSize * 3 + edgeSamples;
+        auto settings = [] (bool fine) { auto s = styleSettings ("Clear"); s.finePeaks = fine; return s; };
+        auto both = [&] (const std::string& name, auto measure, int places, const std::string& unit)
+        {
+            const double off = measure (settings (false)), on = measure (settings (true));
+            out << "| " << name << " | " << fixed (off, places) << unit << " | " << fixed (on, places) << unit << " |\n";
+            return std::pair { off, on };
+        };
+
+        for (double over : { 3.0, 6.0, 12.0 })
+        {
+            auto twin = [&] (const LimiterChain::Settings& s)
+            {
+                const double peak = s.ceiling * std::pow (10.0, over / 20.0);
+                auto buffer = keel::test::makeTwoTone (2, samples, sampleRate, 19000.0, 0.5 * peak, 20000.0, 0.5 * peak);
+                return keel::test::twinToneImd (processAligned (s, buffer, sampleRate)[0], sampleRate, 19000.0, 20000.0);
+            };
+            const auto [off, on] = both ("Twin tone, all other, " + fixed (over, 0) + " dB over",
+                                         [&] (const LimiterChain::Settings& s) { return twin (s).everything; }, 1, " dB");
+            check (on < off - 15.0, "fine peaks steady the twin-tone gain at " + fixed (over, 0) + " dB over");
+            both ("Twin tone, difference products, " + fixed (over, 0) + " dB over",
+                  [&] (const LimiterChain::Settings& s) { return twin (s).difference; }, 1, " dB");
+        }
+
+        {
+            // A hold longer than the realignment period (about 52 ms) rides over the twin tone's own
+            // true-peak changes too; without fine peaks it can't, since the sampled crest drifts far slower.
+            auto held = [&] (bool fine)
+            {
+                auto s = settings (fine);
+                s.holdSeconds = 0.06;
+                const double peak = s.ceiling * std::pow (10.0, 6.0 / 20.0);
+                auto buffer = keel::test::makeTwoTone (2, samples, sampleRate, 19000.0, 0.5 * peak, 20000.0, 0.5 * peak);
+                return keel::test::twinToneImd (processAligned (s, buffer, sampleRate)[0], sampleRate, 19000.0, 20000.0).everything;
+            };
+            out << "| Twin tone, all other, 6 dB over, hold 60 ms | " << fixed (held (false), 1) << " dB | " << fixed (held (true), 1) << " dB |\n";
+        }
+
+        both ("SMPTE IMD, 6 dB over", [&] (const LimiterChain::Settings& s)
+              {
+                  const double peak = s.ceiling * std::pow (10.0, 6.0 / 20.0);
+                  auto buffer = keel::test::makeTwoTone (2, samples, sampleRate, 60.0, 0.8 * peak, 7000.0, 0.2 * peak);
+                  return keel::test::smpteImdDb (processAligned (s, buffer, sampleRate)[0], sampleRate, 60.0, 7000.0);
+              }, 1, " dB");
+
+        for (double f : { 40.0, 1000.0 })
+            both ("THD+N, " + fixed (f, 0) + " Hz, 6 dB over", [&] (const LimiterChain::Settings& s)
+                  {
+                      auto buffer = keel::test::makeSine (2, static_cast<int> (sampleRate * 3), sampleRate, f, s.ceiling * std::pow (10.0, 6.0 / 20.0));
+                      buffer = processAligned (s, buffer, sampleRate);
+                      return keel::test::thdPlusNoiseDb (buffer[0], static_cast<std::size_t> (sampleRate * 2), sampleRate, f);
+                  }, 1, " dB");
+
+        {
+            const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+            const auto skip = static_cast<std::size_t> (sampleRate);
+            auto drums = [&] (const LimiterChain::Settings& s)
+            {
+                auto reference = dry;
+                scale (reference, s.ceiling);
+                auto input = dry;
+                scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+                const auto output = processAligned (s, input, sampleRate);
+                check (keel::test::samplePeak (output) <= static_cast<float> (s.ceiling), "ceiling in fine-peaks drum test");
+                struct { double gained, crest, envelope; } r { keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate),
+                                                               keel::test::crestFactorDb (output, skip),
+                                                               keel::test::envelopeErrorDb (input, output, sampleRate, skip) };
+                return r;
+            };
+            both ("Drum loop 8 dB over: loudness gained", [&] (const LimiterChain::Settings& s) { return drums (s).gained; }, 2, " LU");
+            both ("Drum loop 8 dB over: crest factor", [&] (const LimiterChain::Settings& s) { return drums (s).crest; }, 2, " dB");
+            both ("Drum loop 8 dB over: envelope error", [&] (const LimiterChain::Settings& s) { return drums (s).envelope; }, 2, " dB");
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
     void cpuSection (double seconds)
     {
         out << "## CPU\n\n"
@@ -439,6 +539,11 @@ namespace
             }
         row ("4× oversampling, true peak 8×, Forward style (clipper on)", styleSettings ("Forward"));
         row ("4× oversampling, true peak 8×, Dense style (slow stage on)", styleSettings ("Dense"));
+        {
+            auto s = styleSettings ("Clear");
+            s.finePeaks = true;
+            row ("4× oversampling, true peak 8×, fine peaks", s);
+        }
         out << "\n";
     }
 
@@ -577,6 +682,7 @@ int main (int argc, char** argv)
     distortionSection();
     intermodulationSection();
     transientSection();
+    finePeaksSection();
     clipperSection();
     meterSection();
     ditherSection();
