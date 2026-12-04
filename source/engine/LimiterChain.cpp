@@ -41,7 +41,8 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     {
         const double rate = sampleRate * (1 << i);
         const double lookahead = static_cast<double> (lookaheadBase << i) / rate;
-        peakStages[static_cast<std::size_t> (i)].prepare (rate, channelCount, lookahead, maxHoldSeconds);
+        // Oversampled by 2^i, the signal (base band) moves at most pi / 2^i per sample.
+        peakStages[static_cast<std::size_t> (i)].prepare (rate, channelCount, lookahead, maxHoldSeconds, 3.141592653589793 / (1 << i));
     }
 
     constexpr std::array<int, 4> detectorFactors { 1, 4, 8, 16 };
@@ -111,6 +112,7 @@ void LimiterChain::applySettings (bool structural) noexcept
     peakSettings.releaseAdaptivity = settings.releaseAdaptivity;
     peakSettings.stereoLink = settings.stereoLink;
     peakSettings.lowBandLink = settings.lowBandLink;
+    peakSettings.finePeaks = settings.finePeaks;
     peak->setSettings (peakSettings);
 
     clipper.setThreshold (peakSettings.ceiling * clipThresholdFor (settings));

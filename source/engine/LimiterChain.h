@@ -57,6 +57,11 @@ public:
         bool truePeak = false;
         int truePeakFactor = 8;       // detector grid: 4, 8 or 16
 
+        // Fast stage also catches the crest between its samples, so the gain on
+        // steady high-frequency content doesn't wobble with the sample phase
+        // (see PeakLimiter). Off by default: it's how Keel played before.
+        bool finePeaks = false;
+
         // Fast stage: 1 one gain for all channels; below 1 each channel limits
         // more on its own, with bass pulling the link back up (lowBandLink).
         double stereoLink = 1.0;

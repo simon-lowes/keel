@@ -118,6 +118,7 @@ private:
     std::atomic<float>* previewTargetParam = nullptr;
     std::atomic<float>* ditherParam = nullptr;
     std::atomic<float>* ditherShapingParam = nullptr;
+    std::atomic<float>* finePeaksParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

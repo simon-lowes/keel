@@ -114,8 +114,43 @@ void PeakLimiter::Chain::setBoxLength (std::size_t length) noexcept
     box2.setLength (length);
 }
 
-void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds)
+float PeakLimiter::finePeak (float a, float b, float c, double cosHalfMaxStep) noexcept
 {
+    const double y0 = std::abs (static_cast<double> (b));
+    const double s = b < 0.0f ? -1.0 : 1.0;
+    const double ym = s * a, yp = s * c; // the neighbours, flipped to b's sign
+
+    // Only a local maximum of |x|.
+    if (! (y0 > 0.0 && std::abs (ym) <= y0 && std::abs (yp) <= y0))
+        return static_cast<float> (y0);
+
+    // y(k) = A cos(w (k - d)): ym + yp = 2 y0 cos w, yp - ym = 2 A sin w sin(w d).
+    const double cosW = std::clamp ((ym + yp) / (2.0 * y0), -1.0, 1.0);
+    double peak;
+    if (cosW > 0.999)
+    {
+        // Nearly flat: the parabola through the three is as good (error ~ w^4) and
+        // doesn't divide by a vanishing sin w.
+        const double curvature = ym - 2.0 * y0 + yp;
+        peak = curvature < 0.0 ? y0 - (yp - ym) * (yp - ym) / (8.0 * curvature) : y0;
+    }
+    else
+    {
+        const double sinW = std::sqrt (1.0 - cosW * cosW);
+        const double q = (yp - ym) / (2.0 * sinW);
+        peak = std::sqrt (y0 * y0 + q * q);
+    }
+
+    const double cap = y0 / std::max (cosHalfMaxStep, 0.25);
+    return static_cast<float> (std::clamp (peak, y0, cap));
+}
+
+void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds, double maxStepRadians)
+{
+    cosHalfMaxStep = std::cos (0.5 * std::clamp (maxStepRadians, 0.0, 3.141592653589793));
+    previous1.assign (static_cast<std::size_t> (std::max (numChannels, 1)), 0.0f);
+    previous2 = previous1;
+
     sampleRate = newSampleRate;
     channelCount = std::max (numChannels, 1);
     delaySamples = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
@@ -163,6 +198,8 @@ void PeakLimiter::reset() noexcept
     delayWrite = 0;
     for (auto& line : delay)
         std::fill (line.begin(), line.end(), 0.0f);
+    std::fill (previous1.begin(), previous1.end(), 0.0f);
+    std::fill (previous2.begin(), previous2.end(), 0.0f);
 }
 
 void PeakLimiter::setSettings (const Settings& newSettings) noexcept
@@ -279,16 +316,30 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
     const double lowBandLink = std::clamp (settings.lowBandLink, 0.0, 1.0);
     const bool linked = stereoLink >= 1.0 || used < 2;
     const bool bassForLink = ! linked && lowBandLink > 0.0;
+    const bool fine = settings.finePeaks;
 
     for (int i = 0; i < numSamples; ++i)
     {
-        // The gain this sample needs, linked across channels.
+        // The gain this sample needs, linked across channels. With fine peaks,
+        // each channel's level also covers the crest of a maximum just passed.
+        float levels[16];
         float peak = 0.0f;
         double sum = 0.0;
         for (int ch = 0; ch < used; ++ch)
         {
-            peak = std::max (peak, std::abs (channels[ch][i]));
-            sum += channels[ch][i];
+            const float x = channels[ch][i];
+            float level = std::abs (x);
+            if (fine)
+            {
+                const auto c = static_cast<std::size_t> (ch);
+                level = std::max (level, finePeak (previous2[c], previous1[c], x, cosHalfMaxStep));
+                previous2[c] = previous1[c];
+                previous1[c] = x;
+            }
+            if (ch < 16)
+                levels[ch] = level;
+            peak = std::max (peak, level);
+            sum += x;
         }
 
         if (lowEnd || bassForLink)
@@ -328,7 +379,7 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
             lastGain = 1.0f;
             for (int ch = 0; ch < used; ++ch)
             {
-                const float level = std::abs (channels[ch][i]);
+                const float level = ch < 16 ? levels[ch] : std::abs (channels[ch][i]);
                 float own = level > ceiling ? ceiling / level : 1.0f;
                 if (gainLimit != nullptr)
                     own = std::min (own, gainLimit[i]);

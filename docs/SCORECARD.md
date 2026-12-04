@@ -27,15 +27,16 @@ ceiling −1 dB).
 | Latency, default mode | 442 samples = 10.02 ms at 44.1 kHz | Pro-L 2: true peak alone adds "about 5 ms" ([manual](https://www.fabfilter.com/help/pro-l/using/truepeaklimiting)); Elephant: 24 ms fixed ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | ≤ 10 ms | small |
 | THD+N, steady sine 3/6/12 dB over, 40/80/160 Hz/1 kHz | −146.5 to −151.7 dB (float floor; low-end hold keeps gain still) | not published | < −120 dB | held |
 | THD+N at 40 Hz, 6 dB over, hold off → on (no OS) | −39.2 → −153.0 dB | not published | > 20 dB improvement | held |
-| SMPTE IMD (60 Hz + 7 kHz, 4:1), 3–12 dB over | −91.5 dB | not published | < −90 dB | held |
-| Twin-tone (19 + 20 kHz) difference products, 3–12 dB over | −103.3 dB | not published | < −100 dB | held |
-| Twin-tone (19 + 20 kHz) everything else, 3–12 dB over | **−48.7 dB** (slow gain wobble: sidebands ±3 Hz) | not published | ≤ −80 dB | **biggest measured gap** |
+| SMPTE IMD (60 Hz + 7 kHz, 4:1), 3–12 dB over | −91.5 dB; with Fine peaks −98.4 dB (6 dB over) | not published | < −90 dB | held |
+| Twin-tone (19 + 20 kHz) difference products, 3–12 dB over | −103.3 dB; with Fine peaks −146.7 to −147.7 dB | not published | < −100 dB | held |
+| Twin-tone (19 + 20 kHz) everything else, 3–12 dB over | −48.7 dB by default (sampled crest drifting against the grid: sidebands ±2.9 Hz); **−70.7 dB with Fine peaks** (new option, off by default); −106.9 dB with Fine peaks and 60 ms hold | not published | ≤ −80 dB at Clear's timing | **narrowed by 22 dB**; what's left is the twin tone's own true peak changing at 19 Hz, which a 50 ms release follows |
 | Transient preservation, drum loop 8 dB over: envelope error / crest factor / loudness gained | Clear 2.09 dB / 10.3 dB / 4.3 LU; Punch 2.06 / 12.1 / 2.7; Forward 1.90 / 10.1 / 4.6 (input crest 15.7 dB) | not published | lower envelope error at equal loudness gained | baseline |
 | Clipper aliasing, 5 kHz 6 dB over, hard knee, 2× / 4× OS | −77.2 / −92.2 dB (ADAA order 2) | not published | ≤ −90 dB at the default 4× | held |
 | Loudness meter, EBU Tech 3341/3342 cases | 8/8 pass, worst error 0.10 dB (true peak) | Pro-L 2: "fully complies" with BS.1770 and EBU R128 ([manual](https://www.fabfilter.com/help/pro-l/using/truepeaklimiting)) | all pass | held |
 | Integrated loudness history | whole session | Elephant: most recent 5 minutes ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | whole session | Keel ahead |
 | Dither noise floor, 16-bit TPDF flat | −96.3 dBFS (theory −96.3) | not published | theory ±0.3 dB | held |
-| CPU, default mode, 44.1 kHz stereo, one core | 3.36 % (cloud runner; relative only) | not published | ≤ 3.5 % | baseline |
+| CPU, default mode, 44.1 kHz stereo, one core | 3.36 % (cloud runner; relative only). 2026-12-04 same-machine A/B, main vs Fine-peaks branch with it off: 3.64–3.89 % vs 3.85–3.98 %, fast stage alone 77–80 ms vs 75–82 ms per 10 s at 176.4 kHz: run-to-run noise | not published | ≤ 3.5 % | held |
+| CPU, Fine peaks on (default mode otherwise) | 4.31 % against 3.79 % off, same run | not published | ≤ +15 % over off | baseline |
 | CPU, 16× OS + true peak | 7.52 % | not published | ≤ 8 % | baseline |
 | Objective perceptual score (ViSQOL, Apache-2.0) | not yet measured | not published | add to harness | open |
 
@@ -49,6 +50,7 @@ ceiling −1 dB).
 | Channel layouts | mono, stereo | Pro-L 2: up to 9.1.6 Dolby Atmos ([manual](https://www.fabfilter.com/help/pro-l)) | surround (PLAN open question) | open (Simon) |
 | External side-chain | no | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)) | optional | open |
 | Stages | slow ride + fast peak + ADAA clipper + true-peak safety | Uni-L: slow, fast, clipper ([Tape Op](https://tapeop.com/reviews/gear/174/tone-projects-uni-l-master-limiter-plug-in)) | held | held |
+| Fast-stage peak reading between samples | Fine peaks: sinusoid fit at each maximum, accurate to 0.002 dB at 0.45π per sample (tests); no latency | not published by any vendor | held | Keel publishes it |
 | Frequency-aware detection, wideband gain | yes (3 regions, M/S link) | Uni-L: multiband detection, adaptive per-band lookahead ([Tape Op](https://tapeop.com/reviews/gear/174/tone-projects-uni-l-master-limiter-plug-in)) | held | held |
 | Styles | 6, each with a one-line explanation | Pro-L 2: 4 ([manual](https://www.fabfilter.com/help/pro-l)) | held | Keel ahead |
 | Level-matched compare and delta | yes (BS.1770) | Pro-L 2: Unity Gain, Audition Limiting; Uni-L: Gain Match, Delta ([Mixdown](https://mixdownmag.com.au/reviews/review-tone-projects-uni-l-master-limiter/)) | held | held |
@@ -64,11 +66,12 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 ## Candidates, in order (value for effort)
 
-1. Twin-tone gain wobble (−48.7 dB → ≤ −80 dB). The finer the peak grid, the
-   smaller it is (16× oversampling: −59.7 dB), so the gain follows the
-   detector's sub-sample reading of high-frequency peaks. Fix as a new option
-   or for new styles only; existing styles are never retuned.
-2. ATSC A/85 and TR-B32 loudness targets (cheap, table stakes for broadcast).
+1. ATSC A/85 and TR-B32 loudness targets (cheap, table stakes for broadcast).
+2. Twin-tone residual (−70.7 dB with Fine peaks → ≤ −80 dB). The rest is the
+   signal's own true peak varying at 19 Hz; a 60 ms hold removes it
+   (−106.9 dB). Candidate: a new style with Fine peaks on and a hold or
+   release that bridges about 50 ms, measured for transients before adding.
+   Existing styles are never retuned.
 3. 32× oversampling option.
 4. Dither noise shapes.
 5. ViSQOL in the harness.
@@ -79,3 +82,4 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 | Date | Change | Before → after |
 |---|---|---|
 | 2026-12-04 | Scorecard created; harness gains distortion-against-GR, intermodulation, transient preservation and CPU sections | new rows; every existing figure held |
+| 2026-12-04 | Fine peaks option (fast stage reads the crest between samples; off by default) | twin tone all other −48.7 → −70.7 dB with it on; products −103.3 → −147.0 dB; SMPTE −91.5 → −98.4 dB; THD+N, transients, ceiling, latency, null unchanged; drum loudness gained 4.32 → 4.31 LU with it on; every default figure held |
