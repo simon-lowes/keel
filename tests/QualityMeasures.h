@@ -1,0 +1,216 @@
+#pragma once
+
+// Sound-quality measurements for the scorecard (docs/SCORECARD.md): intermodulation,
+// transient preservation and a drum-like test signal. Shared by the tests and
+// tools/measure. Methods are our own, from textbook definitions; no vendor's.
+
+#include "LoudnessMeter.h"
+#include "Measurements.h"
+#include "TestSignals.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <numbers>
+#include <random>
+#include <vector>
+
+namespace keel::test
+{
+    inline constexpr int imdFftSize = 65536;
+
+    /** The frequency nearest `frequency` that falls exactly on a bin of an
+        imdFftSize-point DFT, so a rectangular window has no leakage. */
+    inline double onBin (double frequency, double sampleRate)
+    {
+        return std::round (frequency * imdFftSize / sampleRate) * sampleRate / imdFftSize;
+    }
+
+    /** Power spectrum (bins 0..N/2) of the last imdFftSize samples of `signal`. */
+    inline std::vector<double> powerSpectrum (const std::vector<float>& signal)
+    {
+        std::vector<std::complex<double>> a (imdFftSize);
+        const std::size_t start = signal.size() - imdFftSize;
+        for (std::size_t n = 0; n < imdFftSize; ++n)
+            a[n] = signal[start + n];
+        fft (a);
+        std::vector<double> power (imdFftSize / 2 + 1);
+        for (std::size_t b = 0; b < power.size(); ++b)
+            power[b] = std::norm (a[b]);
+        return power;
+    }
+
+    inline std::size_t binOf (double frequency, double sampleRate)
+    {
+        return static_cast<std::size_t> (std::llround (std::abs (frequency) * imdFftSize / sampleRate));
+    }
+
+    /** Two tones: lowAmplitude at `low` plus highAmplitude at `high`, both on bins. */
+    inline Buffer makeTwoTone (int channels, int samples, double sampleRate, double low, double lowAmplitude, double high, double highAmplitude)
+    {
+        auto buffer = makeBuffer (channels, samples);
+        const double f1 = onBin (low, sampleRate), f2 = onBin (high, sampleRate);
+        for (auto& channel : buffer)
+            for (int n = 0; n < samples; ++n)
+                channel[static_cast<std::size_t> (n)] = static_cast<float> (lowAmplitude * std::sin (2.0 * std::numbers::pi * f1 * n / sampleRate)
+                                                                            + highAmplitude * std::sin (2.0 * std::numbers::pi * f2 * n / sampleRate));
+        return buffer;
+    }
+
+    /** SMPTE-style IMD: the sidebands high ± k·low (k = 1..4) relative to the high
+        tone, in dB (power sum). The tones must sit on bins (makeTwoTone). */
+    inline double smpteImdDb (const std::vector<float>& signal, double sampleRate, double low, double high)
+    {
+        const auto power = powerSpectrum (signal);
+        const double f1 = onBin (low, sampleRate), f2 = onBin (high, sampleRate);
+        double sidebands = 0.0;
+        for (int k = 1; k <= 4; ++k)
+            for (double f : { f2 - k * f1, f2 + k * f1 })
+                sidebands += power[binOf (f, sampleRate)];
+        return 10.0 * std::log10 ((sidebands + 1.0e-300) / power[binOf (f2, sampleRate)]);
+    }
+
+    /** Twin-tone (CCIF-style) results for equal tones at f1 < f2, relative to one tone, in dB. */
+    struct TwinToneResult
+    {
+        double difference; // second- and third-order products: f2 − f1, 2f1 − f2, 2f2 − f1
+        double everything; // all content that isn't one of the two tones (includes aliasing)
+    };
+
+    inline TwinToneResult twinToneImd (const std::vector<float>& signal, double sampleRate, double low, double high)
+    {
+        const auto power = powerSpectrum (signal);
+        const double f1 = onBin (low, sampleRate), f2 = onBin (high, sampleRate);
+        const auto b1 = binOf (f1, sampleRate), b2 = binOf (f2, sampleRate);
+        const double tone = 0.5 * (power[b1] + power[b2]);
+
+        double products = 0.0;
+        for (double f : { f2 - f1, 2.0 * f1 - f2, 2.0 * f2 - f1 })
+            if (f < sampleRate * 0.5)
+                products += power[binOf (f, sampleRate)];
+
+        double other = 0.0;
+        for (std::size_t b = 1; b < power.size(); ++b) // skip DC: it's an offset, not distortion
+            if (b != b1 && b != b2)
+                other += power[b];
+
+        return { 10.0 * std::log10 ((products + 1.0e-300) / tone), 10.0 * std::log10 ((other + 1.0e-300) / tone) };
+    }
+
+    /** A drum-like loop at 120 bpm (kick on every beat, snare on 2 and 4, hats on
+        eighths) over a sustained bass note, normalised to a sample peak of 1. Its
+        sharp onsets and sustained low end are what transient preservation is
+        about. Deterministic for a given seed. */
+    inline Buffer makeDrumLoop (int channels, int samples, double sampleRate, unsigned seed = 1)
+    {
+        auto buffer = makeBuffer (channels, samples);
+        std::mt19937 random (seed);
+        std::uniform_real_distribution<double> noise (-1.0, 1.0);
+        const int beat = static_cast<int> (sampleRate * 0.5), eighth = beat / 2;
+
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            auto& x = buffer[static_cast<std::size_t> (ch)];
+            double previousNoise = 0.0;
+            for (int n = 0; n < samples; ++n)
+            {
+                const double tBeat = (n % beat) / sampleRate;
+                const int beatIndex = n / beat;
+                const double tEighth = (n % eighth) / sampleRate;
+
+                // Kick: a falling sine sweep, 120 Hz to 50 Hz, decaying.
+                const double kickPhase = 2.0 * std::numbers::pi * (50.0 * tBeat + 70.0 * 0.03 * (1.0 - std::exp (-tBeat / 0.03)));
+                double s = 1.0 * std::exp (-tBeat / 0.15) * std::sin (kickPhase);
+
+                // Snare on beats 2 and 4: a 190 Hz body plus noise.
+                const double white = noise (random);
+                if (beatIndex % 2 == 1)
+                    s += std::exp (-tBeat / 0.08) * (0.35 * std::sin (2.0 * std::numbers::pi * 190.0 * tBeat) + 0.6 * white);
+
+                // Hats: very short, high-passed (first difference) noise.
+                s += 0.25 * std::exp (-tEighth / 0.015) * (white - previousNoise) * 0.5;
+                previousNoise = white;
+
+                // Sustained bass.
+                s += 0.25 * std::sin (2.0 * std::numbers::pi * 55.0 * n / sampleRate + ch * 0.3);
+
+                x[static_cast<std::size_t> (n)] = static_cast<float> (s);
+            }
+        }
+
+        const float peak = samplePeak (buffer);
+        for (auto& channel : buffer)
+            for (auto& v : channel)
+                v /= peak;
+        return buffer;
+    }
+
+    /** Peak over RMS of all channels, in dB, from sample `from` on. */
+    inline double crestFactorDb (const Buffer& buffer, std::size_t from = 0)
+    {
+        double peak = 0.0, sum = 0.0, count = 0.0;
+        for (const auto& channel : buffer)
+            for (std::size_t n = from; n < channel.size(); ++n)
+            {
+                peak = std::max (peak, static_cast<double> (std::abs (channel[n])));
+                sum += static_cast<double> (channel[n]) * channel[n];
+                count += 1.0;
+            }
+        return 20.0 * std::log10 (peak / std::sqrt (sum / count));
+    }
+
+    /** How much the output's short-term level contour (1 ms RMS windows, in dB)
+        departs from the input's, once the overall gain change is removed: the RMS
+        of the difference, in dB. A pure gain scores 0; limiting that flattens
+        onsets scores higher. Only windows within 40 dB of the input's loudest
+        count, so silence doesn't dominate. `output` must be aligned with `input`
+        (latency removed); both are compared from sample `from` on. */
+    inline double envelopeErrorDb (const Buffer& input, const Buffer& output, double sampleRate, std::size_t from = 0)
+    {
+        const auto window = static_cast<std::size_t> (sampleRate * 0.001);
+        std::vector<double> inEnv, outEnv;
+        for (std::size_t start = from; start + window <= input[0].size() && start + window <= output[0].size(); start += window)
+        {
+            double a = 0.0, b = 0.0;
+            for (std::size_t ch = 0; ch < input.size(); ++ch)
+                for (std::size_t n = start; n < start + window; ++n)
+                {
+                    a += static_cast<double> (input[ch][n]) * input[ch][n];
+                    b += static_cast<double> (output[ch][n]) * output[ch][n];
+                }
+            inEnv.push_back (10.0 * std::log10 (a / window + 1.0e-30));
+            outEnv.push_back (10.0 * std::log10 (b / window + 1.0e-30));
+        }
+
+        const double loudest = *std::max_element (inEnv.begin(), inEnv.end());
+        double mean = 0.0, count = 0.0;
+        for (std::size_t i = 0; i < inEnv.size(); ++i)
+            if (inEnv[i] > loudest - 40.0)
+            {
+                mean += outEnv[i] - inEnv[i];
+                count += 1.0;
+            }
+        mean /= count;
+
+        double sum = 0.0;
+        for (std::size_t i = 0; i < inEnv.size(); ++i)
+            if (inEnv[i] > loudest - 40.0)
+            {
+                const double d = outEnv[i] - inEnv[i] - mean;
+                sum += d * d;
+            }
+        return std::sqrt (sum / count);
+    }
+
+    /** Integrated loudness (BS.1770) of a buffer, in LUFS. */
+    inline double integratedLufs (const Buffer& buffer, double sampleRate)
+    {
+        LoudnessMeter meter;
+        meter.prepare (sampleRate, static_cast<int> (buffer.size()));
+        std::vector<const float*> p (buffer.size());
+        for (std::size_t ch = 0; ch < buffer.size(); ++ch)
+            p[ch] = buffer[ch].data();
+        meter.process (p.data(), static_cast<int> (buffer.size()), static_cast<int> (buffer[0].size()));
+        return meter.getIntegrated();
+    }
+} // namespace keel::test

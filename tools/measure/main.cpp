@@ -7,11 +7,13 @@
 #include "LimiterChain.h"
 #include "LoudnessMeter.h"
 #include "Measurements.h"
+#include "QualityMeasures.h"
 #include "TestSignals.h"
 #include "TruePeakInterpolator.h"
 
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <ctime>
 #include <fstream>
 #include <iostream>
@@ -248,6 +250,199 @@ namespace
     }
 
     //==========================================================================
+    // Settings as Keel ships: 4x oversampling, true peak 8x, ceiling −1 dB and the
+    // first style, Clear. Style values mirror source/plugin/Styles.cpp in engine units
+    // (macros at zero); keep the two in step, since styles are never retuned once shipped.
+    LimiterChain::Settings styleSettings (const std::string& style)
+    {
+        LimiterChain::Settings s = mode (4, 8);
+        s.lowEndHold = 1.0;
+        auto set = [&s] (double attackMs, double holdMs, double releaseMs, double adapt, double ride, double lowDb, double stereo, double ms, double clip, double knee)
+        {
+            s.attackSeconds = attackMs / 1000.0;
+            s.holdSeconds = holdMs / 1000.0;
+            s.releaseSeconds = releaseMs / 1000.0;
+            s.releaseAdaptivity = adapt;
+            s.ride = ride;
+            s.lowWeight = std::pow (10.0, lowDb / 20.0);
+            s.stereoLink = stereo;
+            s.msLink = ms;
+            s.clipBalance = clip;
+            s.clipKnee = knee;
+        };
+        if (style == "Dense")            set (2.5, 2.0, 25.0, 0.7, 0.4, 0.0, 1.0, 1.0, 0.15, 0.4);
+        else if (style == "Punch")       set (0.6, 5.0, 150.0, 0.4, 0.0, 0.0, 1.0, 1.0, 0.25, 0.2);
+        else if (style == "Steady Bass") set (2.0, 5.0, 80.0, 0.6, 0.2, -6.0, 1.0, 1.0, 0.0, 0.3);
+        else if (style == "Forward")     set (1.0, 0.0, 40.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.5, 0.1);
+        else if (style == "Wide")        set (1.5, 0.0, 60.0, 0.5, 0.1, 0.0, 0.5, 0.6, 0.0, 0.3);
+        else                             set (1.5, 0.0, 50.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.3); // Clear
+        return s;
+    }
+
+    /** Runs `buffer` through a fresh chain and removes the latency, so the result lines up with the input.
+        The last edgeSamples are dropped too: there the oversampling and true-peak filters see the signal
+        stop dead, which no steady-state measurement should include. */
+    constexpr int edgeSamples = 4096;
+
+    Buffer processAligned (const LimiterChain::Settings& s, Buffer buffer, double sampleRate)
+    {
+        LimiterChain chain;
+        chain.prepare (sampleRate, static_cast<int> (buffer.size()), 512, 0.005, 0.1);
+        chain.setSettings (s);
+        const int latency = chain.getLatencySamples();
+        keel::test::appendSilence (buffer, latency);
+        std::mt19937 random (11);
+        keel::test::runInBlocks (chain, buffer, random, 512);
+        for (auto& channel : buffer)
+        {
+            channel.erase (channel.begin(), channel.begin() + latency);
+            channel.resize (channel.size() - edgeSamples);
+        }
+        return buffer;
+    }
+
+    void scale (Buffer& buffer, double gain)
+    {
+        for (auto& channel : buffer)
+            for (auto& v : channel)
+                v = static_cast<float> (v * gain);
+    }
+
+    //==========================================================================
+    void distortionSection()
+    {
+        out << "## Distortion against gain reduction\n\n"
+            << "THD+N of a steady sine driven into the limiter by the amount shown, as Keel ships (Clear style, 4× oversampling, "
+            << "true peak 8×, ceiling −1 dB, 48 kHz). Everything that isn't the tone, relative to it (lower is better).\n\n"
+            << "| Frequency | 3 dB over | 6 dB over | 12 dB over |\n|---|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const auto s = styleSettings ("Clear");
+        for (double f : { 40.0, 80.0, 160.0, 1000.0 })
+        {
+            out << "| " << fixed (f, 0) << " Hz |";
+            for (double over : { 3.0, 6.0, 12.0 })
+            {
+                auto buffer = keel::test::makeSine (2, static_cast<int> (sampleRate * 3), sampleRate, f, s.ceiling * std::pow (10.0, over / 20.0));
+                buffer = processAligned (s, buffer, sampleRate);
+                out << " " << fixed (keel::test::thdPlusNoiseDb (buffer[0], static_cast<std::size_t> (sampleRate * 2), sampleRate, f), 1) << " dB |";
+            }
+            out << "\n";
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    void intermodulationSection()
+    {
+        out << "## Intermodulation\n\n"
+            << "Two-tone tests as Keel ships (Clear style, 4× oversampling, true peak 8×, ceiling −1 dB, 48 kHz), the pair driven "
+            << "into the limiter by the amount shown (peak over the ceiling). SMPTE-style: 60 Hz and 7 kHz at 4:1, sidebands "
+            << "7 kHz ± 60·k (k = 1..4) relative to 7 kHz. Twin tone: 19 and 20 kHz, equal level; *products* is the second- and "
+            << "third-order difference tones, *all other* is everything except the two tones, aliasing included. Lower is better.\n\n"
+            << "| Drive | SMPTE IMD | Twin-tone products | Twin-tone all other |\n|---|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const auto s = styleSettings ("Clear");
+        const int samples = keel::test::imdFftSize * 3 + edgeSamples;
+        for (double over : { 0.0, 3.0, 6.0, 12.0 })
+        {
+            const double peak = s.ceiling * std::pow (10.0, over / 20.0) * (over == 0.0 ? 0.5 : 1.0);
+            auto smpte = keel::test::makeTwoTone (2, samples, sampleRate, 60.0, 0.8 * peak, 7000.0, 0.2 * peak);
+            smpte = processAligned (s, smpte, sampleRate);
+            auto twin = keel::test::makeTwoTone (2, samples, sampleRate, 19000.0, 0.5 * peak, 20000.0, 0.5 * peak);
+            twin = processAligned (s, twin, sampleRate);
+            const auto r = keel::test::twinToneImd (twin[0], sampleRate, 19000.0, 20000.0);
+            out << "| " << (over == 0.0 ? std::string ("6 dB under (no limiting)") : fixed (over, 0) + " dB over") << " | "
+                << fixed (keel::test::smpteImdDb (smpte[0], sampleRate, 60.0, 7000.0), 1) << " dB | "
+                << fixed (r.difference, 1) << " dB | " << fixed (r.everything, 1) << " dB |\n";
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    void transientSection()
+    {
+        out << "## Transient preservation\n\n"
+            << "A drum-like loop (kick, snare, hats, sustained bass; 120 bpm, 48 kHz, 8 s) driven 8 dB into each style "
+            << "(4× oversampling, true peak 8×, ceiling −1 dB). *Loudness gained* is integrated loudness out minus the input's "
+            << "when the input is simply scaled to the same ceiling. *Crest factor* is peak over RMS (the input's is "
+            << "shown on the first line). *Envelope error* is how far the 1 ms level contour departs from the input's once the "
+            << "overall gain change is removed (a pure gain scores 0 dB; lower keeps transients more intact). "
+            << "Method: `tests/QualityMeasures.h`.\n\n"
+            << "| Style | Loudness gained | Crest factor | Envelope error |\n|---|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+        const auto skip = static_cast<std::size_t> (sampleRate);
+
+        {
+            auto reference = dry;
+            scale (reference, styleSettings ("Clear").ceiling);
+            out << "| Input, scaled to the ceiling | 0.0 LU | " << fixed (keel::test::crestFactorDb (reference, skip), 1) << " dB | 0.00 dB |\n";
+        }
+        for (const char* style : { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide" })
+        {
+            const auto s = styleSettings (style);
+            auto reference = dry;
+            scale (reference, s.ceiling);
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+            const auto output = processAligned (s, input, sampleRate);
+
+            const double gained = keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate);
+            const double envelope = keel::test::envelopeErrorDb (input, output, sampleRate, skip);
+            out << "| " << style << " | " << fixed (gained, 1) << " LU | " << fixed (keel::test::crestFactorDb (output, skip), 1)
+                << " dB | " << fixed (envelope, 2) << " dB |\n";
+            check (keel::test::samplePeak (output) <= static_cast<float> (s.ceiling), std::string ("ceiling in transient test, ") + style);
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    void cpuSection (double seconds)
+    {
+        out << "## CPU\n\n"
+            << "Time to process " << fixed (seconds, 0) << " s of stereo music-like material (a sum of sines driven about 6 dB into "
+            << "the limiter) at 44.1 kHz in 512-sample blocks, as a share of one core of the machine that made this report "
+            << "(CI: a shared cloud runner, so treat figures as relative; the best of three runs). Clear style otherwise. Lower is better.\n\n"
+            << "| Mode | CPU (one core) |\n|---|---|\n";
+        const double sampleRate = 44100.0;
+        std::mt19937 random (23);
+        const auto material = keel::test::makeBandLimited (2, static_cast<int> (seconds * sampleRate), sampleRate, 16000.0, 1.8, random);
+
+        auto row = [&] (const std::string& name, LimiterChain::Settings s)
+        {
+            LimiterChain chain;
+            chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+            chain.setSettings (s);
+            double best = 1.0e30;
+            for (int run = 0; run < 3; ++run)
+            {
+                auto buffer = material;
+                const auto start = std::chrono::steady_clock::now();
+                for (std::size_t at = 0; at < buffer[0].size(); at += 512)
+                {
+                    const int n = static_cast<int> (std::min<std::size_t> (512, buffer[0].size() - at));
+                    float* p[] = { buffer[0].data() + at, buffer[1].data() + at };
+                    chain.process (p, 2, n);
+                }
+                best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
+            }
+            out << "| " << name << " | " << fixed (100.0 * best / seconds, 2) << " % |\n";
+        };
+
+        for (int os : { 1, 2, 4, 8, 16 })
+            for (int tp : { 0, 8 })
+            {
+                auto s = styleSettings ("Clear");
+                s.oversampling = os;
+                s.truePeak = tp > 0;
+                row (modeName (s), s);
+            }
+        row ("4× oversampling, true peak 8×, Forward style (clipper on)", styleSettings ("Forward"));
+        row ("4× oversampling, true peak 8×, Dense style (slow stage on)", styleSettings ("Dense"));
+        out << "\n";
+    }
+
+    //==========================================================================
     void clipperSection()
     {
         out << "## Clipper aliasing\n\n"
@@ -379,9 +574,13 @@ int main (int argc, char** argv)
     ceilingSection (quick ? 2.0 : 20.0);
     latencySection();
     lowEndSection();
+    distortionSection();
+    intermodulationSection();
+    transientSection();
     clipperSection();
     meterSection();
     ditherSection();
+    cpuSection (quick ? 2.0 : 10.0);
 
     out << "Result: " << (failed ? "**some checks failed**" : "all checks passed") << ".\n";
 
