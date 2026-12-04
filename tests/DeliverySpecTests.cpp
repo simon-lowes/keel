@@ -1,0 +1,166 @@
+#include "DeliverySpec.h"
+#include "LoudnessMeter.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <cmath>
+#include <limits>
+#include <string_view>
+#include <numbers>
+#include <vector>
+
+using Catch::Matchers::WithinAbs;
+using keel::delivery::check;
+using keel::delivery::Loudness;
+
+namespace
+{
+    const keel::DeliverySpec& spec (const char* name)
+    {
+        for (const auto& s : keel::delivery::specs)
+            if (std::string_view (s.name) == name)
+                return s;
+        FAIL ("no spec named " << name);
+        return keel::delivery::specs[0];
+    }
+
+    /** Meters a stereo 1 kHz sine at a peak level (dBFS) for some seconds. */
+    keel::LoudnessMeter metered (double levelDb, double seconds, double sampleRate = 48000.0)
+    {
+        keel::LoudnessMeter meter;
+        meter.prepare (sampleRate, 2);
+        std::vector<float> block (4800);
+        const double amplitude = std::pow (10.0, levelDb / 20.0);
+        const double step = 2.0 * std::numbers::pi * 1000.0 / sampleRate;
+        double phase = 0.0;
+        for (long done = 0; done < std::lround (seconds * sampleRate); done += 4800)
+        {
+            for (auto& x : block)
+            {
+                x = static_cast<float> (amplitude * std::sin (phase));
+                phase += step;
+            }
+            const float* channels[] = { block.data(), block.data() };
+            meter.process (channels, 2, 4800);
+        }
+        return meter;
+    }
+} // namespace
+
+TEST_CASE ("Delivery specs carry the published figures", "[engine][delivery]")
+{
+    const auto& r128 = spec ("EBU R 128");
+    CHECK (r128.referenceLufs == -23.0);
+    CHECK (r128.lowestLufs == -24.0);
+    CHECK (r128.highestLufs == -22.0);
+    CHECK (r128.truePeakLimitDb == -1.0);
+
+    const auto& a85 = spec ("ATSC A/85");
+    CHECK (a85.referenceLufs == -24.0);
+    CHECK (a85.lowestLufs == -26.0);
+    CHECK (a85.highestLufs == -22.0);
+    CHECK (a85.truePeakLimitDb == -2.0);
+
+    const auto& stream = spec ("A/85 streaming");
+    CHECK (stream.lowestLufs == -27.0);
+    CHECK (stream.highestLufs == -23.0);
+    CHECK (stream.truePeakLimitDb == -2.0);
+
+    const auto& spotify = spec ("Spotify");
+    CHECK_FALSE (spotify.checksLoudness);
+    CHECK (spotify.truePeakLimitDb == -1.0);
+    CHECK (spotify.louderLimitDb == -2.0);
+    CHECK (spotify.louderAboveLufs == -14.0);
+}
+
+TEST_CASE ("Delivery check: loudness window and true-peak limit", "[engine][delivery]")
+{
+    const auto& r128 = spec ("EBU R 128");
+
+    SECTION ("On target with headroom complies")
+    {
+        const auto v = check (r128, -23.0, -3.0);
+        CHECK (v.loudness == Loudness::within);
+        CHECK (v.truePeakOk);
+        CHECK (v.complies());
+        CHECK_THAT (v.offsetLu, WithinAbs (0.0, 1.0e-12));
+        CHECK_THAT (v.truePeakMarginDb, WithinAbs (2.0, 1.0e-12));
+    }
+    SECTION ("Window edges are inclusive, as displayed")
+    {
+        CHECK (check (r128, -22.04, -3.0).loudness == Loudness::within); // reads -22.0
+        CHECK (check (r128, -21.96, -3.0).loudness == Loudness::within);  // also reads -22.0
+        CHECK (check (r128, -21.94, -3.0).loudness == Loudness::tooLoud); // reads -21.9
+        CHECK (check (r128, -24.04, -3.0).loudness == Loudness::within);  // reads -24.0
+        CHECK (check (r128, -24.06, -3.0).loudness == Loudness::tooQuiet); // reads -24.1
+    }
+    SECTION ("A peak limited to the limit reads the limit and complies")
+    {
+        CHECK (check (r128, -23.0, -1.03).truePeakOk);  // reads -1.0
+        CHECK_FALSE (check (r128, -23.0, -0.94).truePeakOk); // reads -0.9
+        CHECK_THAT (check (r128, -23.0, -0.5).truePeakMarginDb, WithinAbs (-0.5, 1.0e-12));
+    }
+    SECTION ("Too loud fails even with a clean peak")
+    {
+        const auto v = check (r128, -14.0, -1.0);
+        CHECK (v.loudness == Loudness::tooLoud);
+        CHECK_FALSE (v.complies());
+        CHECK_THAT (v.offsetLu, WithinAbs (9.0, 1.0e-12));
+    }
+    SECTION ("Nothing measured yet is not a pass")
+    {
+        const auto v = check (r128, -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity());
+        CHECK (v.loudness == Loudness::noReading);
+        CHECK (v.truePeakOk);
+        CHECK_FALSE (v.complies());
+    }
+    SECTION ("A/85 asks for 1 dB more peak headroom than R 128")
+    {
+        CHECK (check (r128, -24.0, -1.5).complies());
+        CHECK_FALSE (check (spec ("ATSC A/85"), -24.0, -1.5).complies());
+        CHECK (check (spec ("ATSC A/85"), -24.0, -2.0).complies());
+    }
+}
+
+TEST_CASE ("Delivery check: Spotify reports loudness and tightens the peak limit for loud masters", "[engine][delivery]")
+{
+    const auto& spotify = spec ("Spotify");
+
+    const auto quiet = check (spotify, -16.0, -1.0);
+    CHECK (quiet.loudness == Loudness::notChecked);
+    CHECK (quiet.truePeakLimitDb == -1.0);
+    CHECK (quiet.complies());
+    CHECK_THAT (quiet.offsetLu, WithinAbs (-2.0, 1.0e-12));
+
+    const auto atTarget = check (spotify, -14.0, -1.0); // not louder than -14: -1 dBTP applies
+    CHECK (atTarget.truePeakLimitDb == -1.0);
+    CHECK (atTarget.complies());
+
+    const auto loud = check (spotify, -9.0, -1.0);
+    CHECK (loud.truePeakLimitDb == -2.0);
+    CHECK_FALSE (loud.complies());
+    CHECK_THAT (loud.offsetLu, WithinAbs (5.0, 1.0e-12)); // turned down 5 dB
+    CHECK (check (spotify, -9.0, -2.0).complies());
+}
+
+TEST_CASE ("Delivery check on metered EBU Tech 3341 signals", "[engine][delivery]")
+{
+    // Tech 3341 case 1: stereo 1 kHz at -23 dBFS reads -23 LUFS; its true peak is -23 dBTP.
+    auto meter = metered (-23.0, 20.0);
+    CHECK (check (spec ("EBU R 128"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
+    CHECK (check (spec ("ATSC A/85"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
+    CHECK (check (spec ("A/85 streaming"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
+
+    // Case 2: -33 dBFS is too quiet for every broadcast spec.
+    meter = metered (-33.0, 20.0);
+    CHECK (check (spec ("EBU R 128"), meter.getIntegrated(), meter.getTruePeakDb()).loudness == Loudness::tooQuiet);
+    CHECK (check (spec ("ATSC A/85"), meter.getIntegrated(), meter.getTruePeakDb()).loudness == Loudness::tooQuiet);
+
+    // A -1.5 dBFS sine: above A/85's -2 dBTP; louder than -14 LUFS, so Spotify's -2 dBTP applies too;
+    // within R 128's -1 dBTP.
+    meter = metered (-1.5, 10.0);
+    CHECK_FALSE (check (spec ("ATSC A/85"), meter.getIntegrated(), meter.getTruePeakDb()).truePeakOk);
+    CHECK_FALSE (check (spec ("Spotify"), meter.getIntegrated(), meter.getTruePeakDb()).truePeakOk);
+    CHECK (check (spec ("EBU R 128"), meter.getIntegrated(), meter.getTruePeakDb()).truePeakOk);
+}

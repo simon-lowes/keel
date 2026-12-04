@@ -231,6 +231,7 @@ TEST_CASE ("Interface snapshot (run by hand: writes keel-editor.png)", "[.snapsh
     set (processor, keel::ids::punchDensity, 40.0f);
     set (processor, keel::ids::edge, 25.0f);
     set (processor, keel::ids::preview, 1.0f);
+    set (processor, keel::ids::deliveryCheck, 4.0f); // Spotify
     prepare (processor);
     keel::KeelEditor editor (processor);
     editor.setAdvancedVisible (true);
@@ -387,4 +388,49 @@ TEST_CASE ("Fine peaks is off by default and in sessions saved before it existed
     set (restored, keel::ids::finePeaks, 1.0f);
     restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
     CHECK (value (restored, keel::ids::finePeaks) == 0.0f);
+}
+
+//==============================================================================
+// Delivery check: meter-only.
+
+TEST_CASE ("Delivery check is off by default and never changes the audio", "[plugin][delivery]")
+{
+    keel::KeelProcessor plain, checked;
+    CHECK (value (plain, keel::ids::deliveryCheck) == 0.0f);
+    set (plain, keel::ids::input, 9.0f);
+    set (checked, keel::ids::input, 9.0f);
+    set (checked, keel::ids::deliveryCheck, 2.0f); // ATSC A/85
+    prepare (plain);
+    prepare (checked);
+
+    juce::AudioBuffer<float> a (2, 512), b (2, 512);
+    juce::MidiBuffer midi;
+    juce::Random random (7);
+    for (int block = 0; block < 200; ++block)
+    {
+        for (int i = 0; i < 512; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float x = 0.5f * (random.nextFloat() * 2.0f - 1.0f);
+                a.setSample (ch, i, x);
+                b.setSample (ch, i, x);
+            }
+        plain.processBlock (a, midi);
+        checked.processBlock (b, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 512; ++i)
+                REQUIRE (a.getSample (ch, i) == b.getSample (ch, i));
+    }
+}
+
+TEST_CASE ("Delivery check is saved with the session", "[plugin][delivery][state]")
+{
+    keel::KeelProcessor source;
+    set (source, keel::ids::deliveryCheck, 1.0f); // EBU R 128
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+
+    keel::KeelProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (value (restored, keel::ids::deliveryCheck) == 1.0f);
 }

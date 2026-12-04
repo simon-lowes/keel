@@ -4,6 +4,7 @@
 //
 //   keel_measure [output.md] [quick]
 
+#include "DeliverySpec.h"
 #include "LimiterChain.h"
 #include "LoudnessMeter.h"
 #include "Measurements.h"
@@ -636,6 +637,81 @@ namespace
     }
 
     //==========================================================================
+    void deliverySection()
+    {
+        out << "## Delivery check\n\n"
+            << "The meter-only Delivery Check (`source/engine/DeliverySpec.h`; off by default, never changes the audio) applied "
+            << "to the drum loop above, metered with Keel's own BS.1770 meter. *Streaming master*: 8 dB into Clear, ceiling −1 dB, and the same into a −2 dB ceiling. "
+            << "*Broadcast master*: Clear with a −2 dB ceiling, the loop's level set so the input reads −24 LUFS. A spec passes "
+            << "when integrated loudness is inside its window and true peak is at or under its limit, both as displayed (0.1 dB). "
+            << "Spotify reports loudness (it normalises) and only checks true peak.\n\n"
+            << "| Master | Integrated | True peak |";
+        for (const auto& spec : keel::delivery::specs)
+            out << " " << spec.name << " |";
+        out << "\n|---|---|---|";
+        for (std::size_t i = 0; i < keel::delivery::specs.size(); ++i)
+            out << "---|";
+        out << "\n";
+
+        const double sampleRate = 48000.0;
+        const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+        auto meterOf = [&] (const Buffer& buffer)
+        {
+            keel::LoudnessMeter meter;
+            meter.prepare (sampleRate, 2);
+            const float* p[] = { buffer[0].data(), buffer[1].data() };
+            meter.process (p, 2, static_cast<int> (buffer[0].size()));
+            return std::pair { meter.getIntegrated(), meter.getTruePeakDb() };
+        };
+        auto row = [&] (const std::string& name, const Buffer& output)
+        {
+            const auto [lufs, tp] = meterOf (output);
+            out << "| " << name << " | " << fixed (lufs, 1) << " LUFS | " << fixed (tp, 1) << " dBTP |";
+            std::vector<bool> passes;
+            for (const auto& spec : keel::delivery::specs)
+            {
+                const auto v = keel::delivery::check (spec, lufs, tp);
+                passes.push_back (v.complies());
+                std::string cell = v.complies() ? "pass" : "**fail**";
+                if (v.loudness == keel::delivery::Loudness::tooLoud)
+                    cell += ", " + fixed (v.offsetLu, 1) + " LU loud";
+                else if (v.loudness == keel::delivery::Loudness::tooQuiet)
+                    cell += ", " + fixed (-v.offsetLu, 1) + " LU quiet";
+                if (! v.truePeakOk)
+                    cell += ", TP " + fixed (-v.truePeakMarginDb, 1) + " dB over";
+                out << " " << cell << " |";
+            }
+            out << "\n";
+            return passes;
+        };
+
+        {
+            const auto s = styleSettings ("Clear");
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+            row ("Streaming master", processAligned (s, input, sampleRate));
+        }
+        {
+            // The same drive into a −2 dB ceiling: what Spotify asks of masters louder than −14 LUFS.
+            auto s = styleSettings ("Clear");
+            s.ceiling = std::pow (10.0, -2.0 / 20.0);
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+            const auto passes = row ("Streaming master, ceiling −2 dB", processAligned (s, input, sampleRate));
+            check (passes[3], "a loud master at a -2 dB ceiling meets Spotify's -2 dBTP");
+        }
+        {
+            auto s = styleSettings ("Clear");
+            s.ceiling = std::pow (10.0, -2.0 / 20.0);
+            auto input = dry;
+            scale (input, std::pow (10.0, (-24.0 - keel::test::integratedLufs (dry, sampleRate)) / 20.0));
+            const auto passes = row ("Broadcast master", processAligned (s, input, sampleRate));
+            check (passes[0] && passes[1] && passes[2], "broadcast master meets EBU R 128 and both ATSC A/85 checks");
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
     void ditherSection()
     {
         out << "## Dither\n\n"
@@ -685,6 +761,7 @@ int main (int argc, char** argv)
     finePeaksSection();
     clipperSection();
     meterSection();
+    deliverySection();
     ditherSection();
     cpuSection (quick ? 2.0 : 10.0);
 

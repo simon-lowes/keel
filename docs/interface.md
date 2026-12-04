@@ -12,6 +12,13 @@
   the input's short-term loudness. They always show the real master, whatever
   is being listened to. A warning appears when the true peak is above
   −1 dBTP.
+- **Delivery check** (under the meters; No check by default): compares
+  integrated loudness and true peak with EBU R 128, ATSC A/85, A/85's
+  streaming range or Spotify and says in one line whether the master
+  complies and by how much it misses. Its verdict replaces the −1 dBTP
+  warning, since the spec sets the limit. Meter-only: the audio is
+  bit-identical whichever is chosen (tested). Figures and sources in
+  `source/engine/DeliverySpec.h` and `docs/SCORECARD.md`.
 - **Advanced:** every detailed control. Where a macro has moved one, a gold
   arc runs from the control's own setting to where it now sits.
 - **Help bar:** a one-line explanation of whatever the mouse is over.
