@@ -390,6 +390,60 @@ TEST_CASE ("Fine peaks is off by default and in sessions saved before it existed
     CHECK (value (restored, keel::ids::finePeaks) == 0.0f);
 }
 
+TEST_CASE ("Noise shape is Gentle by default and in sessions saved before it existed", "[plugin][state][dither]")
+{
+    keel::KeelProcessor source;
+    CHECK (value (source, keel::ids::ditherShape) == 0.0f);
+
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    int removed = 0;
+    for (auto* child = xml->getFirstChildElement(); child != nullptr;)
+    {
+        auto* next = child->getNextElement();
+        if (child->getStringAttribute ("id") == keel::ids::ditherShape)
+        {
+            xml->removeChildElement (child, true);
+            ++removed;
+        }
+        child = next;
+    }
+    REQUIRE (removed == 1);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    keel::KeelProcessor restored;
+    set (restored, keel::ids::ditherShape, 1.0f);
+    restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+    CHECK (value (restored, keel::ids::ditherShape) == 0.0f);
+}
+
+TEST_CASE ("Hearing-shaped dither in the plug-in lands on the 16-bit grid under the ceiling", "[plugin][dither]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::dither, 3.0f); // 16-bit
+    set (processor, keel::ids::ditherShaping, 1.0f);
+    set (processor, keel::ids::ditherShape, 1.0f); // Hearing
+    set (processor, keel::ids::input, 12.0f);
+    prepare (processor);
+    const float peak = play (processor, 1.0, 0.5f);
+    CHECK (peak <= juce::Decibels::decibelsToGain (-1.0f));
+
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 512; ++i)
+        for (int ch = 0; ch < 2; ++ch)
+            buffer.setSample (ch, i, 0.3f * std::sin (0.01f * static_cast<float> (i)));
+    processor.processBlock (buffer, midi);
+    for (int i = 0; i < 512; ++i)
+    {
+        const double steps = buffer.getSample (0, i) * 32768.0;
+        REQUIRE (std::abs (steps - std::round (steps)) < 1.0e-3);
+    }
+}
+
 //==============================================================================
 // Delivery check: meter-only.
 

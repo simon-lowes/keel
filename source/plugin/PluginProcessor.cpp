@@ -37,6 +37,7 @@ namespace
     const juce::ParameterID previewTargetId { ids::previewTarget, 1 };
     const juce::ParameterID ditherId { ids::dither, 1 };
     const juce::ParameterID ditherShapingId { ids::ditherShaping, 1 };
+    const juce::ParameterID ditherShapeId { ids::ditherShape, 1 };
     const juce::ParameterID finePeaksId { ids::finePeaks, 1 };
     const juce::ParameterID deliveryCheckId { ids::deliveryCheck, 1 };
 
@@ -133,6 +134,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     layout.add (std::make_unique<juce::AudioParameterChoice> (ditherId, "Dither",
                                                               juce::StringArray { "No dither", "Dither 24-bit", "Dither 20-bit", "Dither 16-bit" }, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (ditherShapingId, "Noise Shaping", false));
+    // The shape Noise Shaping uses. Gentle is how Keel always shaped, so it's the
+    // default and what sessions saved before this parameter load as.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (ditherShapeId, "Noise Shape", juce::StringArray { "Gentle", "Hearing" }, 0));
 
     // The fast stage also catches the crest between its samples, so steady high
     // frequencies don't make the gain wobble. Off by default: earlier sessions sound the same.
@@ -181,6 +185,7 @@ KeelProcessor::KeelProcessor()
     previewTargetParam = parameters.getRawParameterValue (previewTargetId.getParamID());
     ditherParam = parameters.getRawParameterValue (ditherId.getParamID());
     ditherShapingParam = parameters.getRawParameterValue (ditherShapingId.getParamID());
+    ditherShapeParam = parameters.getRawParameterValue (ditherShapeId.getParamID());
     finePeaksParam = parameters.getRawParameterValue (finePeaksId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
@@ -215,6 +220,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.clipKnee = clipKneeParam->load() / 100.0;
     settings.ditherBits = ditherWordLengths[juce::jlimit (0, 3, juce::roundToInt (ditherParam->load()))];
     settings.ditherShaping = ditherShapingParam->load() > 0.5f;
+    settings.ditherShape = juce::jlimit (0, 1, juce::roundToInt (ditherShapeParam->load()));
     settings.finePeaks = finePeaksParam->load() > 0.5f;
     return settings;
 }

@@ -45,6 +45,72 @@ namespace keel::test
         return static_cast<std::size_t> (std::llround (std::abs (frequency) * imdFftSize / sampleRate));
     }
 
+
+    /** A-weighting in dB at a frequency in Hz (IEC 61672-1:2013, formula E.6, with
+        its +2.00 dB normalisation to 0 dB at 1 kHz). */
+    inline double aWeightingDb (double f)
+    {
+        const double f1 = 20.598997057618316, f2 = 107.65264864304629, f3 = 737.8622307362901, f4 = 12194.217147998012;
+        const double f2sq = f * f;
+        const double r = (f4 * f4 * f2sq * f2sq)
+                       / ((f2sq + f1 * f1) * std::sqrt (f2sq + f2 * f2) * std::sqrt (f2sq + f3 * f3) * (f2sq + f4 * f4));
+        return 20.0 * std::log10 (std::max (r, 1.0e-30)) + 2.0;
+    }
+
+    /** ITU-R BS.468 noise weighting in dB, interpolated on a log-frequency axis
+        between the amplitude-response table points (0 dB at 1 kHz, +12.2 dB at
+        6.3 kHz), from 31.5 Hz to 31.5 kHz; held at the end values beyond. */
+    inline double itu468WeightingDb (double f)
+    {
+        static constexpr double table[][2] = {
+            { 31.5, -29.9 }, { 63.0, -23.9 }, { 100.0, -19.8 }, { 200.0, -13.8 }, { 400.0, -7.8 }, { 800.0, -1.9 },
+            { 1000.0, 0.0 }, { 2000.0, 5.6 }, { 3150.0, 9.0 }, { 4000.0, 10.5 }, { 5000.0, 11.7 }, { 6300.0, 12.2 },
+            { 7100.0, 12.0 }, { 8000.0, 11.4 }, { 9000.0, 10.1 }, { 10000.0, 8.1 }, { 12500.0, 0.0 }, { 14000.0, -5.3 },
+            { 16000.0, -11.7 }, { 20000.0, -22.2 }, { 31500.0, -42.7 }
+        };
+        constexpr std::size_t size = sizeof (table) / sizeof (table[0]);
+        if (f <= table[0][0])
+            return table[0][1];
+        for (std::size_t i = 1; i < size; ++i)
+            if (f <= table[i][0])
+            {
+                const double t = std::log (f / table[i - 1][0]) / std::log (table[i][0] / table[i - 1][0]);
+                return table[i - 1][1] + t * (table[i][1] - table[i - 1][1]);
+            }
+        return table[size - 1][1];
+    }
+
+    struct NoiseLevels
+    {
+        double unweighted = 0.0, aWeighted = 0.0, itu468 = 0.0; // RMS, dB relative to full scale
+    };
+
+    /** RMS noise of a signal unweighted, A-weighted and ITU-R 468-weighted (power
+        spectrum averaged over whole imdFftSize blocks; DC excluded). */
+    inline NoiseLevels noiseLevels (const std::vector<float>& signal, double sampleRate)
+    {
+        const std::size_t blocks = signal.size() / imdFftSize;
+        double plain = 0.0, a = 0.0, itu = 0.0;
+        std::vector<std::complex<double>> x (imdFftSize);
+        for (std::size_t block = 0; block < blocks; ++block)
+        {
+            for (std::size_t n = 0; n < imdFftSize; ++n)
+                x[n] = signal[block * imdFftSize + n];
+            fft (x);
+            for (std::size_t b = 1; b <= imdFftSize / 2; ++b)
+            {
+                const double f = static_cast<double> (b) * sampleRate / imdFftSize;
+                const double p = std::norm (x[b]) * (b == imdFftSize / 2 ? 1.0 : 2.0);
+                plain += p;
+                a += p * std::pow (10.0, aWeightingDb (f) / 10.0);
+                itu += p * std::pow (10.0, itu468WeightingDb (f) / 10.0);
+            }
+        }
+        // Parseval: sum |X|^2 over all bins = N * sum x^2.
+        const double norm = static_cast<double> (imdFftSize) * static_cast<double> (imdFftSize) * static_cast<double> (std::max<std::size_t> (blocks, 1));
+        return { 10.0 * std::log10 (plain / norm), 10.0 * std::log10 (a / norm), 10.0 * std::log10 (itu / norm) };
+    }
+
     /** Two tones: lowAmplitude at `low` plus highAmplitude at `high`, both on bins. */
     inline Buffer makeTwoTone (int channels, int samples, double sampleRate, double low, double lowAmplitude, double high, double highAmplitude)
     {

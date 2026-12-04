@@ -35,6 +35,7 @@ ceiling −1 dB).
 | Loudness meter, EBU Tech 3341/3342 cases | 8/8 pass, worst error 0.10 dB (true peak) | Pro-L 2: "fully complies" with BS.1770 and EBU R128 ([manual](https://www.fabfilter.com/help/pro-l/using/truepeaklimiting)) | all pass | held |
 | Integrated loudness history | whole session | Elephant: most recent 5 minutes ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | whole session | Keel ahead |
 | Dither noise floor, 16-bit TPDF flat | −96.3 dBFS (theory −96.3) | not published | theory ±0.3 dB | held |
+| Dither, ITU-R 468-weighted noise floor vs flat TPDF, 16-bit, best shape (44.1 / 48 / 96 kHz) | **−4.6 / −5.5 / −11.8 dB with Hearing** (new shape); Gentle −0.6 / −1.3 / −6.9 dB | not published (Pro-L 2 names its shapes, gives no figures: [manual](https://www.fabfilter.com/help/pro-l)) | ≥ 4 dB quieter than flat at 44.1 kHz | **met**; cost: unweighted +7.8 dB, A-weighted +3.3 dB at 44.1 kHz (noise moved above 15 kHz) |
 | CPU, default mode, 44.1 kHz stereo, one core | 3.36 % (cloud runner; relative only). 2026-12-04 same-machine A/B, main vs Fine-peaks branch with it off: 3.64–3.89 % vs 3.85–3.98 %, fast stage alone 77–80 ms vs 75–82 ms per 10 s at 176.4 kHz: run-to-run noise | not published | ≤ 3.5 % | held |
 | CPU, Fine peaks on (default mode otherwise) | 4.31 % against 3.79 % off, same run | not published | ≤ +15 % over off | baseline |
 | CPU, 16× OS + true peak | 7.52 % | not published | ≤ 8 % | baseline |
@@ -57,7 +58,7 @@ ceiling −1 dB).
 | Level-matched compare and delta | yes (BS.1770) | Pro-L 2: Unity Gain, Audition Limiting; Uni-L: Gain Match, Delta ([Mixdown](https://mixdownmag.com.au/reviews/review-tone-projects-uni-l-master-limiter/)) | held | held |
 | Streaming normalisation preview | −14, −16, custom | none found | held | Keel ahead |
 | Loudness standards | streaming preview (−14, −16, custom) and a Delivery Check against EBU R 128-2023 (−23 LUFS ±1 LU, −1 dBTP; [R 128 v5.0](https://tech-qual.ebu.ch/files/live/sites/tech/files/shared/r/r128v5_0.pdf)), ATSC A/85:2026 (−24 LKFS ±2, −2 dBTP), A/85:2026 streaming (−27 to −23 LKFS, −2 dBTP; [A/85:2026](https://www.atsc.org/wp-content/uploads/2026/07/A85-2026-07.pdf)) and Spotify (−1 dBTP, −2 above −14 LUFS); one-line verdict with the miss in LU and dB | Pro-L 2: EBU R128, ATSC A/85, TR-B32, custom ([manual](https://www.fabfilter.com/help/pro-l)) | + TR-B32 once its figures are confirmed from the ARIB text | **held**: Keel adds A/85's new 2026 streaming range and a pass/fail verdict; TR-B32 still missing |
-| Dither | TPDF, one noise shape, 16/24-bit | Pro-L 2: three noise shapes ([manual](https://www.fabfilter.com/help/pro-l)) | 2–3 shapes | open |
+| Dither | TPDF, 16/20/24-bit; flat, Gentle (first order) or Hearing (9th order, fitted to the threshold of hearing per sample rate) | Pro-L 2: three noise shapes ([manual](https://www.fabfilter.com/help/pro-l)) | 2–3 shapes | **held**: three choices, each measured in the report |
 | DC offset filter | no (PLAN lists it as optional) | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)) | optional | open |
 | Published measurements | full report in CI | none found | held | Keel ahead |
 | Price | undecided (research: $79–149) | Pro-L 2 $199; Uni-L $199 direct ([Tape Op](https://tapeop.com/reviews/gear/174/tone-projects-uni-l-master-limiter-plug-in)) | below $199 | Simon |
@@ -76,14 +77,15 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
    release that bridges about 50 ms, measured for transients before adding.
    Existing styles are never retuned.
 3. 32× oversampling option.
-4. Dither noise shapes.
-5. ViSQOL in the harness.
-6. External side-chain.
+4. ViSQOL in the harness.
+5. External side-chain.
+6. DC offset filter (optional, Pro-L 2 and Elephant both have one).
 
 ## History
 
 | Date | Change | Before → after |
 |---|---|---|
+| 2026-12-04 | Hearing noise shape for dither (new "Noise Shape" choice; Gentle stays the default) | 468-weighted floor vs flat at 44.1 kHz −0.6 → −4.6 dB (48 kHz −1.3 → −5.5, 96 kHz −6.9 → −11.8) with Hearing chosen; dither feature row open → held; every existing figure identical (engine audio path unchanged unless Hearing is picked; report diff is the new table only, CPU noise not committed) |
 | 2026-12-04 | Scorecard created; harness gains distortion-against-GR, intermodulation, transient preservation and CPU sections | new rows; every existing figure held |
 | 2026-12-04 | Delivery Check (meter-only, off by default): EBU R 128-2023, ATSC A/85:2026, A/85 streaming, Spotify | loudness-standards row open → held; new harness row; every audio figure identical (engine audio path untouched; report diff shows only the new section, plus CPU figures from a slower machine, not committed) |
 | 2026-12-04 | Fine peaks option (fast stage reads the crest between samples; off by default) | twin tone all other −48.7 → −70.7 dB with it on; products −103.3 → −147.0 dB; SMPTE −91.5 → −98.4 dB; THD+N, transients, ceiling, latency, null unchanged; drum loudness gained 4.32 → 4.31 LU with it on; every default figure held |

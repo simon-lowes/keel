@@ -102,8 +102,8 @@ namespace keel
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
         juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" }, finePeaks { "Fine peaks" };
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment, finePeaksAttachment;
-        juce::ComboBox dither, style, deliveryCheck;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment, deliveryAttachment;
+        juce::ComboBox dither, ditherShape, style, deliveryCheck;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment, ditherShapeAttachment, deliveryAttachment;
         juce::Label styleExplanation;
         juce::TextButton advancedButton { "Advanced" }, resetButton { "Reset" };
         juce::Label latency, listenStatus, warning, help;
