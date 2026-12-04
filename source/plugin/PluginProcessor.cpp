@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+
+#include "DeliverySpec.h"
 #include "Parameters.h"
 #include "PluginEditor.h"
 
@@ -36,6 +38,7 @@ namespace
     const juce::ParameterID ditherId { ids::dither, 1 };
     const juce::ParameterID ditherShapingId { ids::ditherShaping, 1 };
     const juce::ParameterID finePeaksId { ids::finePeaks, 1 };
+    const juce::ParameterID deliveryCheckId { ids::deliveryCheck, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
@@ -134,6 +137,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // The fast stage also catches the crest between its samples, so steady high
     // frequencies don't make the gain wobble. Off by default: earlier sessions sound the same.
     layout.add (std::make_unique<juce::AudioParameterBool> (finePeaksId, "Fine Peaks", false));
+
+    // Checks the meters against a delivery spec (DeliverySpec.h). Meter-only, off by default.
+    {
+        juce::StringArray checks { "No check" };
+        for (const auto& spec : delivery::specs)
+            checks.add (spec.name);
+        layout.add (std::make_unique<juce::AudioParameterChoice> (deliveryCheckId, "Delivery Check", checks, 0));
+    }
     return layout;
 }
 

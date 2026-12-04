@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 
+#include "DeliverySpec.h"
 #include "Parameters.h"
 #include "PluginProcessor.h"
 #include "Styles.h"
@@ -14,6 +15,37 @@ namespace keel
         juce::String formatDb (float value, const char* unit)
         {
             return value <= -99.0f ? juce::String ("--") : juce::String (value, 1) + " " + unit;
+        }
+
+        /** One line: how the master stands against a delivery spec (DeliverySpec.h). */
+        juce::String deliveryLine (const DeliverySpec& spec, float integrated, float truePeak, bool& complies)
+        {
+            const auto lufs = integrated <= -99.0f ? -std::numeric_limits<double>::infinity() : static_cast<double> (integrated);
+            const auto peak = truePeak <= -99.0f ? -std::numeric_limits<double>::infinity() : static_cast<double> (truePeak);
+            const auto v = delivery::check (spec, lufs, peak);
+            complies = v.complies();
+
+            juce::String line (spec.name);
+            line << ": ";
+            juce::StringArray parts;
+            using L = delivery::Loudness;
+            switch (v.loudness)
+            {
+                case L::noReading: parts.add ("waiting for loudness"); break;
+                case L::tooQuiet: parts.add (juce::String (-v.offsetLu, 1) + " LU below " + juce::String (spec.referenceLufs, 0) + " LUFS"); break;
+                case L::tooLoud: parts.add (juce::String (v.offsetLu, 1) + " LU above " + juce::String (spec.referenceLufs, 0) + " LUFS"); break;
+                case L::within: break;
+                case L::notChecked:
+                    parts.add (v.offsetLu > 0.0 ? "turned down " + juce::String (v.offsetLu, 1) + " dB"
+                                                : "plays at its own level, " + juce::String (-v.offsetLu, 1) + " LU under");
+                    break;
+            }
+            if (! v.truePeakOk)
+                parts.add ("true peak " + juce::String (-v.truePeakMarginDb, 1) + " dB over " + juce::String (v.truePeakLimitDb, 0) + " dBTP");
+            if (complies)
+                parts.insert (0, "complies");
+            line << parts.joinIntoString ("; ");
+            return line;
         }
     }
 
@@ -102,6 +134,7 @@ namespace keel
             { ids::previewTarget, "Preview target: the loudness the preview normalises to." },
             { ids::dither, "Dither: reduces to a word length with TPDF dither, for 16- or 24-bit masters. Use it once, last." },
             { ids::finePeaks, "Fine peaks: also catches the crest between samples, so steady high frequencies don't make the gain wobble." },
+            { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::ditherShaping, "Shaped: moves the dither's hiss away from the frequencies hearing is most sensitive to." },
             { "style", "Style: a starting point that sets the detailed controls. Macros and the Advanced panel adjust from there." },
             { "latency", "Latency: exactly what Keel reports to your host for these settings. The ride stage adds none." },
@@ -148,6 +181,7 @@ namespace keel
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
         addCombo (preview, ids::preview, previewAttachment);
         addCombo (dither, ids::dither, ditherAttachment);
+        addCombo (deliveryCheck, ids::deliveryCheck, deliveryAttachment);
 
         addAndMakeVisible (ditherShaping);
         shapingAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::ditherShaping, ditherShaping);
@@ -420,7 +454,21 @@ namespace keel
 
         const float tp = processor.meters.truePeak.load();
         // Above -1 dBTP as displayed (a master at a -1 dB ceiling reads -1.0 and is fine).
-        warning.setText (tp > truePeakWarningDb ? "True peak above -1 dBTP: lossy encoding may clip" : juce::String(), juce::dontSendNotification);
+        const int checkChoice = juce::roundToInt (processor.parameters.getRawParameterValue (ids::deliveryCheck)->load());
+        if (checkChoice > 0 && checkChoice <= static_cast<int> (delivery::specs.size()))
+        {
+            // The chosen spec sets the peak limit, so its verdict replaces the generic warning.
+            bool complies = false;
+            const auto line = deliveryLine (delivery::specs[static_cast<std::size_t> (checkChoice - 1)],
+                                            processor.meters.integrated.load(), tp, complies);
+            warning.setColour (juce::Label::textColourId, complies ? colours::accent : colours::warning);
+            warning.setText (line, juce::dontSendNotification);
+        }
+        else
+        {
+            warning.setColour (juce::Label::textColourId, colours::warning);
+            warning.setText (tp > truePeakWarningDb ? "True peak above -1 dBTP: lossy encoding may clip" : juce::String(), juce::dontSendNotification);
+        }
 
         updateEffectiveMarkers();
         updateStyleBox();
@@ -529,6 +577,7 @@ namespace keel
         grHistory.setBounds (meterArea.getX(), 72, meterArea.getWidth(), 140);
         readoutArea = { meterArea.getX(), 222, meterArea.getWidth(), 4 * 19 };
         resetButton.setBounds (meterArea.getRight() - 64, 306, 64, 22);
+        deliveryCheck.setBounds (meterArea.getX(), 306, 140, 22);
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
 

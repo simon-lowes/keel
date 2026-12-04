@@ -38,6 +38,7 @@ ceiling −1 dB).
 | CPU, default mode, 44.1 kHz stereo, one core | 3.36 % (cloud runner; relative only). 2026-12-04 same-machine A/B, main vs Fine-peaks branch with it off: 3.64–3.89 % vs 3.85–3.98 %, fast stage alone 77–80 ms vs 75–82 ms per 10 s at 176.4 kHz: run-to-run noise | not published | ≤ 3.5 % | held |
 | CPU, Fine peaks on (default mode otherwise) | 4.31 % against 3.79 % off, same run | not published | ≤ +15 % over off | baseline |
 | CPU, 16× OS + true peak | 7.52 % | not published | ≤ 8 % | baseline |
+| Delivery check on harness masters (`report.md`, Delivery check) | broadcast master (−24.0 LUFS, −8.0 dBTP) passes R 128, A/85 and A/85 streaming; loud master at a −2 dB ceiling reads −2.2 dBTP and passes Spotify's −2 dBTP rule; audio bit-identical with the check on (plug-in test) | not published | pass where the master is made for the spec; never changes the audio | held |
 | Objective perceptual score (ViSQOL, Apache-2.0) | not yet measured | not published | add to harness | open |
 
 ## Features
@@ -55,7 +56,7 @@ ceiling −1 dB).
 | Styles | 6, each with a one-line explanation | Pro-L 2: 4 ([manual](https://www.fabfilter.com/help/pro-l)) | held | Keel ahead |
 | Level-matched compare and delta | yes (BS.1770) | Pro-L 2: Unity Gain, Audition Limiting; Uni-L: Gain Match, Delta ([Mixdown](https://mixdownmag.com.au/reviews/review-tone-projects-uni-l-master-limiter/)) | held | held |
 | Streaming normalisation preview | −14, −16, custom | none found | held | Keel ahead |
-| Loudness standards presets | streaming targets | Pro-L 2: EBU R128, ATSC A/85, TR-B32, custom ([manual](https://www.fabfilter.com/help/pro-l)) | add ATSC A/85 and TR-B32 targets | open |
+| Loudness standards | streaming preview (−14, −16, custom) and a Delivery Check against EBU R 128-2023 (−23 LUFS ±1 LU, −1 dBTP; [R 128 v5.0](https://tech-qual.ebu.ch/files/live/sites/tech/files/shared/r/r128v5_0.pdf)), ATSC A/85:2026 (−24 LKFS ±2, −2 dBTP), A/85:2026 streaming (−27 to −23 LKFS, −2 dBTP; [A/85:2026](https://www.atsc.org/wp-content/uploads/2026/07/A85-2026-07.pdf)) and Spotify (−1 dBTP, −2 above −14 LUFS); one-line verdict with the miss in LU and dB | Pro-L 2: EBU R128, ATSC A/85, TR-B32, custom ([manual](https://www.fabfilter.com/help/pro-l)) | + TR-B32 once its figures are confirmed from the ARIB text | **held**: Keel adds A/85's new 2026 streaming range and a pass/fail verdict; TR-B32 still missing |
 | Dither | TPDF, one noise shape, 16/24-bit | Pro-L 2: three noise shapes ([manual](https://www.fabfilter.com/help/pro-l)) | 2–3 shapes | open |
 | DC offset filter | no (PLAN lists it as optional) | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)) | optional | open |
 | Published measurements | full report in CI | none found | held | Keel ahead |
@@ -66,7 +67,9 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 ## Candidates, in order (value for effort)
 
-1. ATSC A/85 and TR-B32 loudness targets (cheap, table stakes for broadcast).
+1. TR-B32 (Japan) in the Delivery Check: ARIB's public pages give only the
+   headings (2.1.4 target, 2.1.5 tolerance, 2.2.4 peak), not the figures;
+   add it once the full text is read. Not filled from memory.
 2. Twin-tone residual (−70.7 dB with Fine peaks → ≤ −80 dB). The rest is the
    signal's own true peak varying at 19 Hz; a 60 ms hold removes it
    (−106.9 dB). Candidate: a new style with Fine peaks on and a hold or
@@ -82,4 +85,5 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 | Date | Change | Before → after |
 |---|---|---|
 | 2026-12-04 | Scorecard created; harness gains distortion-against-GR, intermodulation, transient preservation and CPU sections | new rows; every existing figure held |
+| 2026-12-04 | Delivery Check (meter-only, off by default): EBU R 128-2023, ATSC A/85:2026, A/85 streaming, Spotify | loudness-standards row open → held; new harness row; every audio figure identical (engine audio path untouched; report diff shows only the new section, plus CPU figures from a slower machine, not committed) |
 | 2026-12-04 | Fine peaks option (fast stage reads the crest between samples; off by default) | twin tone all other −48.7 → −70.7 dB with it on; products −103.3 → −147.0 dB; SMPTE −91.5 → −98.4 dB; THD+N, transients, ceiling, latency, null unchanged; drum loudness gained 4.32 → 4.31 LU with it on; every default figure held |
