@@ -236,22 +236,22 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 | Mode | CPU (one core) |
 |---|---|
 | No oversampling, sample peak | 0.22 % |
-| No oversampling, true peak 8× | 2.04 % |
+| No oversampling, true peak 8× | 2.02 % |
 | 2× oversampling, sample peak | 1.43 % |
-| 2× oversampling, true peak 8× | 3.12 % |
-| 4× oversampling, sample peak | 2.44 % |
-| 4× oversampling, true peak 8× | 4.10 % |
-| 8× oversampling, sample peak | 4.29 % |
-| 8× oversampling, true peak 8× | 6.10 % |
-| 16× oversampling, sample peak | 8.12 % |
-| 16× oversampling, true peak 8× | 9.92 % |
-| 32× oversampling, sample peak | 15.12 % |
-| 32× oversampling, true peak 8× | 16.56 % |
-| 4× oversampling, true peak 8×, Forward style (clipper on) | 4.65 % |
-| 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.81 % |
-| 4× oversampling, true peak 8×, fine peaks | 4.42 % |
-| 4× oversampling, true peak 8×, tight | 4.47 % |
-| 4× oversampling, true peak 16×, tight | 6.62 % |
-| 4× oversampling, true peak 16× | 5.67 % |
+| 2× oversampling, true peak 8× | 3.08 % |
+| 4× oversampling, sample peak | 2.40 % |
+| 4× oversampling, true peak 8× | 4.05 % |
+| 8× oversampling, sample peak | 4.17 % |
+| 8× oversampling, true peak 8× | 5.82 % |
+| 16× oversampling, sample peak | 7.70 % |
+| 16× oversampling, true peak 8× | 9.35 % |
+| 32× oversampling, sample peak | 14.80 % |
+| 32× oversampling, true peak 8× | 16.44 % |
+| 4× oversampling, true peak 8×, Forward style (clipper on) | 4.66 % |
+| 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.79 % |
+| 4× oversampling, true peak 8×, fine peaks | 4.40 % |
+| 4× oversampling, true peak 8×, tight | 4.42 % |
+| 4× oversampling, true peak 16×, tight | 6.58 % |
+| 4× oversampling, true peak 16× | 5.60 % |
 
 Result: all checks passed.
