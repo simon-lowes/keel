@@ -206,8 +206,8 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 | 8× oversampling, true peak 8× | 6.06 % |
 | 16× oversampling, sample peak | 7.38 % |
 | 16× oversampling, true peak 8× | 8.48 % |
-| 32× oversampling, sample peak | 17.67 % |
-| 32× oversampling, true peak 8× | 17.86 % |
+| 32× oversampling, sample peak | 11.58 % |
+| 32× oversampling, true peak 8× | 12.89 % |
 | 4× oversampling, true peak 8×, Forward style (clipper on) | 4.19 % |
 | 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.48 % |
 | 4× oversampling, true peak 8×, fine peaks | 4.31 % |

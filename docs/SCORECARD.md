@@ -39,7 +39,7 @@ ceiling −1 dB).
 | CPU, default mode, 44.1 kHz stereo, one core | 3.36 % (cloud runner; relative only). 2026-12-04 same-machine A/B, main vs Fine-peaks branch with it off: 3.64–3.89 % vs 3.85–3.98 %, fast stage alone 77–80 ms vs 75–82 ms per 10 s at 176.4 kHz: run-to-run noise | not published | ≤ 3.5 % | held |
 | CPU, Fine peaks on (default mode otherwise) | 4.31 % against 3.79 % off, same run | not published | ≤ +15 % over off | baseline |
 | CPU, 16× OS + true peak | 7.52 % | not published | ≤ 8 % | baseline |
-| CPU, 32× OS + true peak (new) | CPUPENDING | not published | ≤ 2× the 16× figure | baseline |
+| CPU, 32× OS + true peak (new) | 12.89 % (CI runner, same run as 16× + true peak at 7.44 %: 1.73×) | not published | ≤ 2× the 16× figure | baseline |
 | Delivery check on harness masters (`report.md`, Delivery check) | broadcast master (−24.0 LUFS, −8.0 dBTP) passes R 128, A/85 and A/85 streaming; loud master at a −2 dB ceiling reads −2.2 dBTP and passes Spotify's −2 dBTP rule; audio bit-identical with the check on (plug-in test) | not published | pass where the master is made for the spec; never changes the audio | held |
 | Objective perceptual score (ViSQOL, Apache-2.0) | not yet measured | not published | add to harness | open |
 
@@ -89,7 +89,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 | Date | Change | Before → after |
 |---|---|---|
-| 2026-12-05 | 32× oversampling (new choice appended to Oversampling; a fifth half-band stage, 27 taps) and exact pieces for the order-2 clipper at 32× | maximum oversampling 16× → 32× (feature row open → held); clipper aliasing at 32×, 6 dB over, hard knee −150.1 dB (16×: −126.5); 32× nulls at −138.5 dBFS with the same latency as 16×; 0 sample or true-peak overs at 32×; every existing figure byte-identical in the report (factors up to 16 bit-identical, tested); default CPU same-machine A/B 3.90–4.03 % main vs 3.89–3.98 % branch (noise) |
+| 2026-12-05 | 32× oversampling (new choice appended to Oversampling; a fifth half-band stage, 27 taps) and exact pieces for the order-2 clipper at 32× | maximum oversampling 16× → 32× (feature row open → held); clipper aliasing at 32×, 6 dB over, hard knee −150.1 dB (16×: −126.5); 32× nulls at −138.5 dBFS with the same latency as 16×; 0 sample or true-peak overs at 32×; every existing figure byte-identical in the report (factors up to 16 bit-identical, tested); default CPU same-machine A/B 3.90–4.03 % main vs 3.89–3.98 % branch (noise); CI runner default 3.28 % (3.36 % before), 32× + true peak 12.89 % |
 | 2026-12-04 | Hearing noise shape for dither (new "Noise Shape" choice; Gentle stays the default) | 468-weighted floor vs flat at 44.1 kHz −0.6 → −4.6 dB (48 kHz −1.3 → −5.5, 96 kHz −6.9 → −11.8) with Hearing chosen; dither feature row open → held; every existing figure identical (engine audio path unchanged unless Hearing is picked; report diff is the new table only, CPU noise not committed) |
 | 2026-12-04 | Scorecard created; harness gains distortion-against-GR, intermodulation, transient preservation and CPU sections | new rows; every existing figure held |
 | 2026-12-04 | Delivery Check (meter-only, off by default): EBU R 128-2023, ATSC A/85:2026, A/85 streaming, Spotify | loudness-standards row open → held; new harness row; every audio figure identical (engine audio path untouched; report diff shows only the new section, plus CPU figures from a slower machine, not committed) |
