@@ -88,6 +88,8 @@ namespace
             name += ", " + std::to_string (s.ditherBits) + "-bit dither";
         if (s.finePeaks)
             name += ", fine peaks";
+        if (s.truePeak && s.tightTruePeak)
+            name += ", tight";
         return name;
     }
 
@@ -116,6 +118,29 @@ namespace
         {
             auto s = mode (os, 8);
             s.finePeaks = true;
+            modes.push_back (s);
+        }
+        // Tight true peak (new option): every oversampling factor and detector grid,
+        // dither and fine peaks with it.
+        for (int os : { 1, 2, 4, 8, 16, 32 })
+            for (int tp : { 4, 8, 16 })
+            {
+                auto s = mode (os, tp);
+                s.tightTruePeak = true;
+                modes.push_back (s);
+            }
+        for (int bits : { 16, 24 })
+        {
+            auto s = mode (4, 8);
+            s.ditherBits = bits;
+            s.ditherShaping = true;
+            s.tightTruePeak = true;
+            modes.push_back (s);
+        }
+        {
+            auto s = mode (4, 8);
+            s.finePeaks = true;
+            s.tightTruePeak = true;
             modes.push_back (s);
         }
 
@@ -498,6 +523,75 @@ namespace
     }
 
     //==========================================================================
+    void tightSection()
+    {
+        out << "## Tight true peak\n\n"
+            << "The true-peak stage bounding each grid interval's peak with a cubic instead of aiming the whole grid margin low "
+            << "(off by default; the bound and its proof are in `source/engine/TruePeakStage.h`). The main stage aims where "
+            << "the bound allows, so less headroom goes unused (Ceiling table above: true peak within 0.01 dB of the ceiling "
+            << "on an 8× grid instead of 0.11–0.18 dB). Clear style otherwise (4× oversampling, true peak 8×), 48 kHz; same "
+            << "methods as above. The drum loop's true peak is measured on a 32× grid, relative to the ceiling.\n\n"
+            << "| Measure | Off (default) | On |\n|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const int samples = keel::test::imdFftSize * 3 + edgeSamples;
+        auto settings = [] (bool tight) { auto s = styleSettings ("Clear"); s.tightTruePeak = tight; return s; };
+        auto both = [&] (const std::string& name, auto measure, int places, const std::string& unit)
+        {
+            const double off = measure (settings (false)), on = measure (settings (true));
+            out << "| " << name << " | " << fixed (off, places) << unit << " | " << fixed (on, places) << unit << " |\n";
+            return std::pair { off, on };
+        };
+
+        for (double f : { 40.0, 80.0, 160.0, 1000.0 })
+            both ("THD+N, " + fixed (f, 0) + " Hz, 6 dB over", [&] (const LimiterChain::Settings& s)
+                  {
+                      auto buffer = keel::test::makeSine (2, static_cast<int> (sampleRate * 3), sampleRate, f, s.ceiling * std::pow (10.0, 6.0 / 20.0));
+                      buffer = processAligned (s, buffer, sampleRate);
+                      return keel::test::thdPlusNoiseDb (buffer[0], static_cast<std::size_t> (sampleRate * 2), sampleRate, f);
+                  }, 1, " dB");
+
+        both ("SMPTE IMD, 6 dB over", [&] (const LimiterChain::Settings& s)
+              {
+                  const double peak = s.ceiling * std::pow (10.0, 6.0 / 20.0);
+                  auto buffer = keel::test::makeTwoTone (2, samples, sampleRate, 60.0, 0.8 * peak, 7000.0, 0.2 * peak);
+                  return keel::test::smpteImdDb (processAligned (s, buffer, sampleRate)[0], sampleRate, 60.0, 7000.0);
+              }, 1, " dB");
+
+        auto twin = [&] (const LimiterChain::Settings& s)
+        {
+            const double peak = s.ceiling * std::pow (10.0, 6.0 / 20.0);
+            auto buffer = keel::test::makeTwoTone (2, samples, sampleRate, 19000.0, 0.5 * peak, 20000.0, 0.5 * peak);
+            return keel::test::twinToneImd (processAligned (s, buffer, sampleRate)[0], sampleRate, 19000.0, 20000.0);
+        };
+        both ("Twin tone, difference products, 6 dB over", [&] (const LimiterChain::Settings& s) { return twin (s).difference; }, 1, " dB");
+        both ("Twin tone, all other, 6 dB over", [&] (const LimiterChain::Settings& s) { return twin (s).everything; }, 1, " dB");
+
+        {
+            const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+            const auto skip = static_cast<std::size_t> (sampleRate);
+            auto drums = [&] (const LimiterChain::Settings& s)
+            {
+                auto reference = dry;
+                scale (reference, s.ceiling);
+                auto input = dry;
+                scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+                const auto output = processAligned (s, input, sampleRate);
+                check (truePeakOf (output, 32) <= static_cast<float> (s.ceiling) * 1.0000115f, "true-peak ceiling in tight drum test");
+                struct { double gained, crest, envelope, truePeak; } r { keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate),
+                                                                         keel::test::crestFactorDb (output, skip),
+                                                                         keel::test::envelopeErrorDb (input, output, sampleRate, skip),
+                                                                         20.0 * std::log10 (truePeakOf (output, 32) / s.ceiling) };
+                return r;
+            };
+            both ("Drum loop 8 dB over: true peak", [&] (const LimiterChain::Settings& s) { return drums (s).truePeak; }, 3, " dB");
+            both ("Drum loop 8 dB over: loudness gained", [&] (const LimiterChain::Settings& s) { return drums (s).gained; }, 2, " LU");
+            both ("Drum loop 8 dB over: crest factor", [&] (const LimiterChain::Settings& s) { return drums (s).crest; }, 2, " dB");
+            both ("Drum loop 8 dB over: envelope error", [&] (const LimiterChain::Settings& s) { return drums (s).envelope; }, 2, " dB");
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
     void cpuSection (double seconds)
     {
         out << "## CPU\n\n"
@@ -544,6 +638,18 @@ namespace
             auto s = styleSettings ("Clear");
             s.finePeaks = true;
             row ("4× oversampling, true peak 8×, fine peaks", s);
+        }
+        for (int tp : { 8, 16 })
+        {
+            auto s = styleSettings ("Clear");
+            s.truePeakFactor = tp;
+            s.tightTruePeak = true;
+            row (modeName (s), s);
+        }
+        {
+            auto s = styleSettings ("Clear");
+            s.truePeakFactor = 16;
+            row (modeName (s), s);
         }
         out << "\n";
     }
@@ -790,6 +896,7 @@ int main (int argc, char** argv)
     intermodulationSection();
     transientSection();
     finePeaksSection();
+    tightSection();
     clipperSection();
     meterSection();
     deliverySection();

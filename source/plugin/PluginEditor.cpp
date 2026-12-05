@@ -134,6 +134,7 @@ namespace keel
             { ids::previewTarget, "Preview target: the loudness the preview normalises to." },
             { ids::dither, "Dither: reduces to a word length with TPDF dither, for 16- or 24-bit masters. Use it once, last." },
             { ids::finePeaks, "Fine peaks: also catches the crest between samples, so steady high frequencies don't make the gain wobble." },
+            { ids::tightTruePeak, "Tight: with true peak on, bounds the peak between grid points instead of keeping a safety gap, so the master comes within about 0.01 dB of the ceiling." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::ditherShaping, "Shaped: moves the dither's hiss away from the frequencies hearing is most sensitive to." },
             { ids::ditherShape, "Shape: Gentle tilts the hiss up a little; Hearing follows the threshold of hearing, about 4 dB quieter by ITU-R 468 at 44.1 kHz, with more energy above 15 kHz." },
@@ -177,6 +178,11 @@ namespace keel
         finePeaksAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::finePeaks, finePeaks);
         finePeaks.getProperties().set (helpProperty, explanationFor (ids::finePeaks));
         controls[ids::finePeaks] = &finePeaks;
+
+        addAndMakeVisible (tightTruePeak);
+        tightAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::tightTruePeak, tightTruePeak);
+        tightTruePeak.getProperties().set (helpProperty, explanationFor (ids::tightTruePeak));
+        controls[ids::tightTruePeak] = &tightTruePeak;
 
         addCombo (oversampling, ids::oversampling, oversamplingAttachment);
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
@@ -568,6 +574,7 @@ namespace keel
         finePeaks.setBounds (436, 70, 100, 24);
         oversampling.setBounds (276, 104, 150, 24);
         truePeakGrid.setBounds (276, 138, 150, 24);
+        tightTruePeak.setBounds (436, 138, 100, 24);
         dither.setBounds (276, 172, 124, 24);
         ditherShaping.setBounds (404, 172, 66, 24);
         ditherShape.setBounds (472, 172, 74, 24);

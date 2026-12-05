@@ -115,7 +115,7 @@ void LimiterChain::applySettings (bool structural) noexcept
     // safety stage has nothing to do (it's there for what slips through).
     const double target = limitTargetFor (settings);
     PeakLimiter::Settings peakSettings;
-    peakSettings.ceiling = target * (safetyActive (settings) ? TruePeakStage::marginFor (safetyFactor (settings)) : 1.0);
+    peakSettings.ceiling = target * safetyMarginFor (settings);
     peakSettings.attackSeconds = settings.attackSeconds;
     peakSettings.holdSeconds = settings.holdSeconds;
     peakSettings.releaseSeconds = settings.releaseSeconds;
@@ -149,9 +149,17 @@ void LimiterChain::applySettings (bool structural) noexcept
 
     if (safety != nullptr)
     {
+        safety->setTight (settings.truePeak && settings.tightTruePeak);
         safety->setCeiling (target);
         safety->setLowEndHold (settings.lowEndHold);
     }
+}
+
+double LimiterChain::safetyMarginFor (const Settings& s) noexcept
+{
+    if (! s.truePeak)
+        return 1.0; // sample-peak safety (or none)
+    return s.tightTruePeak ? TruePeakStage::tightMarginFor (s.truePeakFactor) : TruePeakStage::marginFor (s.truePeakFactor);
 }
 
 double LimiterChain::clipThresholdFor (const Settings& s) noexcept

@@ -17,6 +17,56 @@ double TruePeakStage::marginFor (int detectFactor) noexcept
     return std::cos (sigma / (2.0 * detectFactor)) * (1.0 - 1.0e-4);
 }
 
+double TruePeakStage::tightErrorFor (int detectFactor, bool endInterval) noexcept
+{
+    if (detectFactor <= 1)
+        return 0.0;
+
+    const double sigmaH = 2.0 * std::numbers::pi * bandwidth / detectFactor;
+    const double nodePolynomial = endInterval ? 1.0 : 9.0 / 16.0; // max |u(u-1)(u-2)(u-3)| over the interval
+    const double h4 = sigmaH * sigmaH * sigmaH * sigmaH;
+    // Plus the same allowance as marginFor() for the kernel's finite stopband.
+    return nodePolynomial * h4 / 24.0 + 1.0e-4;
+}
+
+double TruePeakStage::tightMarginFor (int detectFactor) noexcept
+{
+    return 1.0 - tightErrorFor (detectFactor, true);
+}
+
+double TruePeakStage::cubicPeak (double a, double b, double c, double d, double u0, double u1) noexcept
+{
+    const double c0 = b;
+    const double c1 = -a / 3.0 - 0.5 * b + c - d / 6.0;
+    const double c2 = 0.5 * (a + c) - b;
+    const double c3 = (d - a) / 6.0 + 0.5 * (b - c);
+    const auto at = [&] (double u) { return std::abs (c0 + u * (c1 + u * (c2 + u * c3))); };
+
+    double peak = std::max (at (u0), at (u1));
+    const auto consider = [&] (double u)
+    {
+        if (u > u0 && u < u1)
+            peak = std::max (peak, at (u));
+    };
+
+    // p'(u) = c1 + 2 c2 u + 3 c3 u^2.
+    const double qa = 3.0 * c3, qb = 2.0 * c2, qc = c1;
+    if (qa == 0.0)
+    {
+        if (qb != 0.0)
+            consider (-qc / qb);
+        return peak;
+    }
+    const double discriminant = qb * qb - 4.0 * qa * qc;
+    if (discriminant < 0.0)
+        return peak;
+    const double q = -0.5 * (qb + std::copysign (std::sqrt (discriminant), qb));
+    consider (q / qa);
+    if (q != 0.0)
+        consider (qc / q);
+    return peak;
+}
+
 void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSize, int detectFactor, double maxHoldSeconds)
 {
     factor = std::max (detectFactor, 1);
@@ -40,6 +90,9 @@ void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSiz
     delayLength = detectorDelay + spread;
     delay.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (std::max (delayLength, 1)), 0.0f));
     gainLimit.assign (static_cast<std::size_t> (maxBlock), 1.0f);
+    grid.assign (static_cast<std::size_t> (factor) + 1, 0.0);
+    middleScale = 1.0 / (1.0 - tightErrorFor (factor, false));
+    endScale = 1.0 / (1.0 - tightErrorFor (factor, true));
 
     limiter.prepare (sampleRate, channelCount, lookaheadSeconds, maxHoldSeconds);
     setCeiling (ceiling);
@@ -68,6 +121,11 @@ void TruePeakStage::setLowEndHold (double amount) noexcept
     applyLimiterSettings();
 }
 
+void TruePeakStage::setTight (bool shouldBeTight) noexcept
+{
+    tight = shouldBeTight;
+}
+
 void TruePeakStage::applyLimiterSettings() noexcept
 {
     PeakLimiter::Settings settings;
@@ -77,6 +135,54 @@ void TruePeakStage::applyLimiterSettings() noexcept
     settings.releaseSeconds = releaseSeconds;
     settings.lowEndHold = lowEndHold;
     limiter.setSettings (settings);
+}
+
+float TruePeakStage::tightPeak (int channel, float x, double floor) noexcept
+{
+    // Grid points 0 .. factor - 1 of this sample interval, and point factor (the
+    // next sample). The first and last intervals take their four nodes from
+    // inside that range, so nothing carries over from the previous sample (and
+    // switching tight mode on needs no history).
+    double* g = grid.data();
+    detector.push (channel, x, g);
+    g[factor] = detector.nextGridStart (channel);
+
+    // Only a bound above `floor` matters (the caller's target, or a peak already
+    // found). A cubic on an interval stays within its Bezier control values,
+    // p(0), p(0) + p'(0)/3, p(1) - p'(1)/3 and p(1), so an interval whose control
+    // values are all under the floor can be skipped without solving for its maximum.
+    // Every interval's bound is at least its larger end times its scale, so the
+    // largest grid value (times the smaller scale) is a floor too: usually only
+    // the interval or two at a crest are left to solve.
+    double gridPeak = 0.0;
+    for (int j = 0; j <= factor; ++j)
+        gridPeak = std::max (gridPeak, std::abs (g[j]));
+    double bound = std::max (floor, middleScale * gridPeak);
+    for (int j = 0; j < factor; ++j)
+    {
+        // Nodes g[n] .. g[n + 3] at u = -1 .. 2; the interval [g[j], g[j + 1]] is
+        // [u0, u0 + 1]: the middle one, or an end one for the first and last intervals.
+        const bool first = j == 0, lastInterval = j + 1 == factor;
+        const int n = first ? 0 : (lastInterval ? j - 2 : j - 1);
+        const double a = g[n], b = g[n + 1], c = g[n + 2], d = g[n + 3];
+        const double scale = first || lastInterval ? endScale : middleScale;
+        const double u0 = static_cast<double> (j - n - 1);
+
+        // Slopes at the interval's ends, per grid step, from the same cubic.
+        const double c1 = -a / 3.0 - 0.5 * b + c - d / 6.0;
+        const double c2 = 0.5 * (a + c) - b;
+        const double c3 = (d - a) / 6.0 + 0.5 * (b - c);
+        const double start = g[j], end = g[j + 1];
+        const double slopeStart = c1 + u0 * (2.0 * c2 + 3.0 * c3 * u0);
+        const double slopeEnd = c1 + (u0 + 1.0) * (2.0 * c2 + 3.0 * c3 * (u0 + 1.0));
+        const double hull = std::max (std::max (std::abs (start), std::abs (end)),
+                                      std::max (std::abs (start + slopeStart / 3.0), std::abs (end - slopeEnd / 3.0)));
+        if (scale * hull <= bound)
+            continue;
+
+        bound = std::max (bound, scale * cubicPeak (a, b, c, d, u0, u0 + 1.0));
+    }
+    return static_cast<float> (bound);
 }
 
 int TruePeakStage::getLatencySamples() const noexcept
@@ -94,7 +200,7 @@ void TruePeakStage::process (float* const* channels, int numChannels, int numSam
         return;
     }
 
-    const auto target = static_cast<float> (ceiling * margin);
+    const auto target = static_cast<float> (tight ? ceiling : ceiling * margin);
     const auto window = static_cast<std::size_t> (2 * spread);
 
     for (int start = 0; start < numSamples; start += maxBlock)
@@ -108,7 +214,10 @@ void TruePeakStage::process (float* const* channels, int numChannels, int numSam
             for (int ch = 0; ch < used; ++ch)
             {
                 const float x = channels[ch][n];
-                peak = std::max (peak, detector.push (ch, x));
+                if (tight)
+                    peak = std::max (peak, tightPeak (ch, x, std::max (static_cast<double> (peak), static_cast<double> (target))));
+                else
+                    peak = std::max (peak, detector.push (ch, x));
 
                 // The audio lines up with the middle of the spread window.
                 auto& line = delay[static_cast<std::size_t> (ch)];

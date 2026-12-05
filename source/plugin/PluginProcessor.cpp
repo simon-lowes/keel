@@ -39,6 +39,7 @@ namespace
     const juce::ParameterID ditherShapingId { ids::ditherShaping, 1 };
     const juce::ParameterID ditherShapeId { ids::ditherShape, 1 };
     const juce::ParameterID finePeaksId { ids::finePeaks, 1 };
+    const juce::ParameterID tightTruePeakId { ids::tightTruePeak, 1 };
     const juce::ParameterID deliveryCheckId { ids::deliveryCheck, 1 };
 
     // Choice indices are saved in sessions: only ever append.
@@ -142,6 +143,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // frequencies don't make the gain wobble. Off by default: earlier sessions sound the same.
     layout.add (std::make_unique<juce::AudioParameterBool> (finePeaksId, "Fine Peaks", false));
 
+    // With true peak on: bound each grid interval's peak instead of aiming the whole
+    // grid margin low, so the output comes within about 0.01 dB of the ceiling.
+    // Off by default: earlier sessions sound the same.
+    layout.add (std::make_unique<juce::AudioParameterBool> (tightTruePeakId, "Tight True Peak", false));
+
     // Checks the meters against a delivery spec (DeliverySpec.h). Meter-only, off by default.
     {
         juce::StringArray checks { "No check" };
@@ -187,6 +193,7 @@ KeelProcessor::KeelProcessor()
     ditherShapingParam = parameters.getRawParameterValue (ditherShapingId.getParamID());
     ditherShapeParam = parameters.getRawParameterValue (ditherShapeId.getParamID());
     finePeaksParam = parameters.getRawParameterValue (finePeaksId.getParamID());
+    tightTruePeakParam = parameters.getRawParameterValue (tightTruePeakId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -222,6 +229,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.ditherShaping = ditherShapingParam->load() > 0.5f;
     settings.ditherShape = juce::jlimit (0, 1, juce::roundToInt (ditherShapeParam->load()));
     settings.finePeaks = finePeaksParam->load() > 0.5f;
+    settings.tightTruePeak = tightTruePeakParam->load() > 0.5f;
     return settings;
 }
 
