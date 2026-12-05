@@ -42,7 +42,7 @@ namespace
     const juce::ParameterID deliveryCheckId { ids::deliveryCheck, 1 };
 
     // Choice indices are saved in sessions: only ever append.
-    constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16 };
+    constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16, 32 };
     constexpr int truePeakGrids[] = { 4, 8, 16 };
     constexpr int ditherWordLengths[] = { 0, 24, 20, 16 };
     constexpr double previewTargets[] = { -14.0, -14.0, -16.0 }; // Off, -14, -16; Custom reads its own control
@@ -77,7 +77,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     layout.add (std::make_unique<Float> (releaseId, "Release", skewedRange (1.0f, 1000.0f, 80.0f), 50.0f,
                                          Attributes().withLabel ("ms")));
     layout.add (std::make_unique<juce::AudioParameterChoice> (oversamplingId, "Oversampling",
-                                                              juce::StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
+                                                              juce::StringArray { "Off", "2x", "4x", "8x", "16x", "32x" }, 2));
     layout.add (std::make_unique<juce::AudioParameterBool> (truePeakId, "True Peak", true));
     layout.add (std::make_unique<juce::AudioParameterChoice> (truePeakGridId, "True Peak Detection",
                                                               juce::StringArray { "4x + margin", "8x", "16x" }, 1));
@@ -204,7 +204,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.attackSeconds = attackParam->load() / 1000.0;
     settings.holdSeconds = holdParam->load() / 1000.0;
     settings.releaseSeconds = releaseParam->load() / 1000.0;
-    settings.oversampling = oversamplingFactors[juce::jlimit (0, 4, juce::roundToInt (oversamplingParam->load()))];
+    settings.oversampling = oversamplingFactors[juce::jlimit (0, 5, juce::roundToInt (oversamplingParam->load()))];
     settings.truePeak = truePeakParam->load() > 0.5f;
     settings.truePeakFactor = truePeakGrids[juce::jlimit (0, 2, juce::roundToInt (truePeakGridParam->load()))];
     settings.lowEndHold = lowEndHoldParam->load() / 100.0;

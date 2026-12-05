@@ -40,7 +40,7 @@ namespace
 
 TEST_CASE ("LimiterChain reports the latency it has, and nulls below the ceiling", "[engine]")
 {
-    const int oversampling = GENERATE (1, 2, 4, 8, 16);
+    const int oversampling = GENERATE (1, 2, 4, 8, 16, 32);
     const int truePeak = GENERATE (0, 4, 8, 16); // 0: off
     const double sampleRate = GENERATE (44100.0, 48000.0, 96000.0);
     CAPTURE (oversampling, truePeak, sampleRate);
@@ -75,7 +75,7 @@ TEST_CASE ("LimiterChain reports the latency it has, and nulls below the ceiling
 
 TEST_CASE ("LimiterChain never crosses the ceiling", "[engine]")
 {
-    const int oversampling = GENERATE (1, 2, 4, 16);
+    const int oversampling = GENERATE (1, 2, 4, 16, 32);
     const int truePeak = GENERATE (0, 4, 8, 16);
     const bool finePeaks = GENERATE (false, true);
     CAPTURE (oversampling, truePeak, finePeaks);
@@ -115,7 +115,7 @@ TEST_CASE ("LimiterChain switches modes without allocating", "[engine]")
     float* pointers[] = { buffer[0].data(), buffer[1].data() };
 
     keel::test::AllocationCounter counter;
-    for (int os : { 1, 2, 4, 8, 16 })
+    for (int os : { 1, 2, 4, 8, 16, 32 })
         for (int tp : { 0, 4, 8, 16 })
         {
             chain.setSettings (settingsFor (os, tp > 0, std::max (tp, 4), 0.9));
@@ -128,7 +128,7 @@ TEST_CASE ("LimiterChain holds the true-peak ceiling over a long random run", "[
 {
     std::mt19937 random (2027);
     std::uniform_real_distribution<double> unit (0.0, 1.0);
-    constexpr int factors[] = { 1, 2, 4, 8, 16 };
+    constexpr int factors[] = { 1, 2, 4, 8, 16, 32 };
     constexpr int detectors[] = { 4, 8, 16 };
 
     for (int run = 0; run < 30; ++run)
@@ -136,7 +136,7 @@ TEST_CASE ("LimiterChain holds the true-peak ceiling over a long random run", "[
         const double sampleRate = unit (random) < 0.5 ? 44100.0 : 96000.0;
         keel::LimiterChain chain;
         chain.prepare (sampleRate, 2, 512, 0.001 + 0.009 * unit (random), 0.05);
-        auto s = settingsFor (factors[random() % 5], true, detectors[random() % 3], 0.1 + 0.9 * unit (random));
+        auto s = settingsFor (factors[random() % 6], true, detectors[random() % 3], 0.1 + 0.9 * unit (random));
         s.attackSeconds = 0.005 * unit (random);
         s.holdSeconds = 0.05 * unit (random);
         s.releaseSeconds = 0.0005 + unit (random);

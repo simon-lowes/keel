@@ -102,7 +102,7 @@ namespace
             << "| Mode | Max sample peak (dB) | Sample overs | Max true peak (dB) | True-peak overs |\n|---|---|---|---|---|\n";
 
         std::vector<LimiterChain::Settings> modes;
-        for (int os : { 1, 2, 4, 8, 16 })
+        for (int os : { 1, 2, 4, 8, 16, 32 })
             for (int tp : { 0, 4, 8, 16 })
                 modes.push_back (mode (os, tp));
         for (int bits : { 16, 24 })
@@ -182,7 +182,7 @@ namespace
             << "| Mode | Reported (samples) | Measured (samples) | At 44.1 kHz | At 96 kHz | Null (dBFS) |\n|---|---|---|---|---|---|\n";
 
         std::vector<LimiterChain::Settings> modes;
-        for (int os : { 1, 2, 4, 8, 16 })
+        for (int os : { 1, 2, 4, 8, 16, 32 })
             for (int tp : { 0, 8 })
                 modes.push_back (mode (os, tp));
         modes.push_back (mode (4, 8));
@@ -530,7 +530,7 @@ namespace
             out << "| " << name << " | " << fixed (100.0 * best / seconds, 2) << " % |\n";
         };
 
-        for (int os : { 1, 2, 4, 8, 16 })
+        for (int os : { 1, 2, 4, 8, 16, 32 })
             for (int tp : { 0, 8 })
             {
                 auto s = styleSettings ("Clear");
@@ -557,7 +557,7 @@ namespace
             << "Keel uses second-order ADAA.\n\n"
             << "| Oversampling | Plain clip | ADAA order 1 | ADAA order 2 |\n|---|---|---|---|\n";
         const double amplitude = 2.0;
-        for (int factor : { 1, 2, 4, 8, 16 })
+        for (int factor : { 1, 2, 4, 8, 16, 32 })
         {
             const double plain = keel::test::aliasingDb (0, factor, 0.0, keel::test::testBin, amplitude);
             const double first = keel::test::aliasingDb (1, factor, 0.0, keel::test::testBin, amplitude);

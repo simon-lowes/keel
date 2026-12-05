@@ -46,6 +46,19 @@ public:
     void setOrder (int order) noexcept;
     int getOrder() const noexcept { return adaaOrder; }
 
+    /** Order 2 only. When the last three inputs lie on the same piece of the
+        curve, take the second divided difference in closed form instead of by
+        subtraction. The subtraction loses about 12 dB of precision per doubling
+        of the rate (it divides by the square of the step between samples), which
+        starts to show at 32x. Off by default, so every earlier mode keeps its
+        exact arithmetic and output. */
+    void setExactPieces (bool on) noexcept { exactPieces = on; }
+    bool getExactPieces() const noexcept { return exactPieces; }
+
+    /** Order-2 ADAA output for three normalised inputs (newest first) that lie
+        on the same piece of the curve; returns false if they don't. */
+    static bool samePieceSecondOrder (double u0, double u1, double u2, double halfKnee, double& r) noexcept;
+
     void process (float* const* channels, int numChannels, int numSamples) noexcept;
 
     /** The static curve, normalised (threshold 1), and its residual's antiderivatives. */
@@ -65,6 +78,7 @@ private:
     std::vector<State> state;
     double threshold = 1.0, inverseThreshold = 1.0, halfKnee = 0.0;
     int adaaOrder = 1;
+    bool exactPieces = false;
 };
 
 } // namespace keel

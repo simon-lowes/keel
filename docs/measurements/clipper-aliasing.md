@@ -1,7 +1,7 @@
 # Clipper aliasing (M5)
 
 How much aliasing Keel's clipper produces, with and without antiderivative
-anti-aliasing (ADAA), at each oversampling factor. These numbers come from the
+anti-aliasing (ADAA), at each oversampling factor (1× to 32×). These numbers come from the
 test `Clipper aliasing table` in `tests/ClipperTests.cpp`:
 
 ```
@@ -37,11 +37,13 @@ Hard knee (0%):
 | +6 dB | 4× | −52.0 | −73.4 | −92.0 |
 | +6 dB | 8× | −65.4 | −94.4 | −120.1 |
 | +6 dB | 16× | −77.4 | −113.9 | −126.4 |
+| +6 dB | 32× | −88.9 | −129.8 | −150.2 |
 | +12 dB | 1× | −15.0 | −25.3 | −36.5 |
 | +12 dB | 2× | −33.3 | −53.2 | −71.9 |
 | +12 dB | 4× | −45.3 | −65.8 | −85.8 |
 | +12 dB | 8× | −57.4 | −86.2 | −113.5 |
 | +12 dB | 16× | −69.3 | −104.9 | −132.8 |
+| +12 dB | 32× | −83.1 | −124.7 | −149.6 |
 
 Medium knee (50%):
 
@@ -52,11 +54,13 @@ Medium knee (50%):
 | +6 dB | 4× | −66.7 | −87.1 | −105.3 |
 | +6 dB | 8× | −88.8 | −117.4 | −137.0 |
 | +6 dB | 16× | −103.6 | −136.9 | −126.2 |
+| +6 dB | 32× | −131.3 | −150.5 | −150.3 |
 | +12 dB | 1× | −15.2 | −25.5 | −36.7 |
 | +12 dB | 2× | −35.5 | −55.2 | −74.1 |
 | +12 dB | 4× | −53.2 | −73.1 | −93.3 |
 | +12 dB | 8× | −71.1 | −99.6 | −126.7 |
 | +12 dB | 16× | −100.7 | −136.4 | −136.0 |
+| +12 dB | 32× | −113.2 | −148.3 | −149.6 |
 
 Softest knee (100%):
 
@@ -67,17 +71,34 @@ Softest knee (100%):
 | +6 dB | 4× | −76.6 | −100.9 | −121.2 |
 | +6 dB | 8× | −95.3 | −125.2 | −138.9 |
 | +6 dB | 16× | −112.4 | −144.8 | −126.2 |
+| +6 dB | 32× | −132.8 | −150.5 | −150.6 |
 | +12 dB | 1× | −15.8 | −26.0 | −37.3 |
 | +12 dB | 2× | −42.7 | −61.9 | −81.8 |
 | +12 dB | 4× | −59.9 | −80.1 | −100.0 |
 | +12 dB | 8× | −82.4 | −109.9 | −137.7 |
 | +12 dB | 16× | −100.4 | −134.7 | −136.1 |
+| +12 dB | 32× | −118.8 | −149.5 | −149.9 |
 
 ## What this means
 
 - ADAA order 1 buys 10–35 dB over plain clipping; order 2 roughly another
   20 dB, until it meets the float noise floor (where the 16× column
   stops improving, or gets slightly worse, as rounding takes over).
+- That rounding is in the arithmetic, not the audio: order 2 takes a second
+  divided difference by subtraction, and its error grows as the square of the
+  inverse step between samples, about 12 dB per doubling of the rate. At 32×
+  the subtracted form would leave +12 dB hard clipping at −117.9 dB, worse
+  than 16×. So at 32× the clipper uses **exact pieces**: when the last three
+  samples sit on the same piece of the curve (straight, knee or flat) the
+  second divided difference of that polynomial piece is written in closed
+  form (for a cubic c₃x³ + c₂x² + …, it is c₂ + c₃(x₀ + x₁ + x₂)), with no
+  subtraction of near-equal numbers; only samples straddling a corner use the
+  general form. Result: −149.6 to −150.6 dB in every case at 32×. Earlier
+  factors keep the subtracted form, bit for bit, so existing sessions are
+  unchanged; the test `Clipper exact pieces agree with the subtracted
+  second-order form` checks the two agree to 10⁻⁹ wherever the subtraction is
+  well conditioned, and `At 32x the clipper aliases no more than at 16x`
+  guards the result.
 - At Keel's default 4× oversampling, order 2 keeps aliasing at about −86 dB or
   lower even when clipping a 5 kHz tone by 12 dB; a softer knee helps a further
   5–15 dB.

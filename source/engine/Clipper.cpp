@@ -64,6 +64,45 @@ double Clipper::residual2 (double u, double k) noexcept
     return u < 0.0 ? -r : r;
 }
 
+// Order-2 ADAA is r = 2 R2[u0, u1, u2], twice the second divided difference of R2.
+// On one piece R2 is a polynomial, and for a polynomial that divided difference
+// has a closed form in the points themselves, with no cancellation:
+//   cubic c3 x^3 + c2 x^2 + ...:  c2 + c3 (x0 + x1 + x2)
+//   quartic c4 x^4:               c4 (x0^2 + x1^2 + x2^2 + x0 x1 + x0 x2 + x1 x2)
+// So above the knee (R2 = -k^3/3 - 2k^2 d/3 - k d^2/2 - d^3/6), r = -k - (d0 + d1 + d2) / 3,
+// and in the knee (R2 = -e^4 / 48k), r = -(sum of the six products) / 24k.
+// Each reduces to r(u) when the three points coincide.
+bool Clipper::samePieceSecondOrder (double u0, double u1, double u2, double k, double& r) noexcept
+{
+    auto piece = [k] (double u)
+    {
+        const double a = std::abs (u);
+        if (a > 1.0 + k)
+            return u < 0.0 ? -2 : 2;
+        if (a > 1.0 - k)
+            return u < 0.0 ? -1 : 1;
+        return 0;
+    };
+
+    const int p = piece (u0);
+    if (piece (u1) != p || piece (u2) != p)
+        return false;
+
+    const double a0 = std::abs (u0), a1 = std::abs (u1), a2 = std::abs (u2);
+    double value = 0.0;
+    if (p == 2 || p == -2)
+    {
+        value = -k - ((a0 - 1.0 - k) + (a1 - 1.0 - k) + (a2 - 1.0 - k)) / 3.0;
+    }
+    else if (p == 1 || p == -1)
+    {
+        const double e0 = a0 - 1.0 + k, e1 = a1 - 1.0 + k, e2 = a2 - 1.0 + k;
+        value = -(e0 * e0 + e1 * e1 + e2 * e2 + e0 * e1 + e0 * e2 + e1 * e2) / (24.0 * k);
+    }
+    r = p < 0 ? -value : value;
+    return true;
+}
+
 double Clipper::curve (double u, double k) noexcept
 {
     return u + residual (u, k);
@@ -114,6 +153,13 @@ double Clipper::processSample (int channel, double u0) noexcept
     else
     {
         const double u1 = s.u1, u2 = s.u2;
+        if (exactPieces && samePieceSecondOrder (u0, u1, u2, k, r))
+        {
+            s.u2 = s.u1;
+            s.u1 = u0;
+            return r;
+        }
+
         auto divided = [k] (double x, double y)
         {
             const double d = x - y;

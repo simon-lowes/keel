@@ -7,7 +7,7 @@
 namespace keel
 {
 
-/** Linear-phase oversampling by 1, 2, 4, 8 or 16 with a cascade of half-band FIRs.
+/** Linear-phase oversampling by 1, 2, 4, 8, 16 or 32 with a cascade of half-band FIRs.
 
     Each stage doubles the rate. A half-band filter has every other tap zero and a
     centre tap of one half, so one of each pair of upsampled outputs is a plain
@@ -26,7 +26,7 @@ namespace keel
 class Oversampler
 {
 public:
-    static constexpr int maxStages = 4;
+    static constexpr int maxStages = 5;
 
     void prepare (int numChannels, int maxBlockSize, int maxFactor);
     void reset() noexcept;
