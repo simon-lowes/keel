@@ -4,6 +4,7 @@
 //
 //   keel_measure [output.md] [quick]
 
+#include "DcFilter.h"
 #include "DeliverySpec.h"
 #include "LimiterChain.h"
 #include "LoudnessMeter.h"
@@ -90,6 +91,8 @@ namespace
             name += ", fine peaks";
         if (s.truePeak && s.tightTruePeak)
             name += ", tight";
+        if (s.dcFilter)
+            name += ", DC filter";
         return name;
     }
 
@@ -143,6 +146,14 @@ namespace
             s.tightTruePeak = true;
             modes.push_back (s);
         }
+        // DC filter (new option) in front of each kind of safety stage.
+        for (int os : { 1, 4, 32 })
+            for (int tp : { 0, 8 })
+            {
+                auto s = mode (os, tp);
+                s.dcFilter = true;
+                modes.push_back (s);
+            }
 
         const double sampleRate = 44100.0;
         for (const auto& s : modes)
@@ -592,6 +603,174 @@ namespace
     }
 
     //==========================================================================
+    void dcFilterSection()
+    {
+        out << "## DC filter\n\n"
+            << "Removing DC offset before the limiter (off by default; a second-order Butterworth high-pass at "
+            << fixed (keel::DcFilter::cornerHz, 0) << " Hz, see `source/engine/DcFilter.h`). Clear style otherwise (4× oversampling, "
+            << "true peak 8×, ceiling −1 dB), 48 kHz. *Response* is a sine 6 dB under the ceiling through the whole chain, "
+            << "fitted over one second after settling, relative to the input (phase at the reported latency). *Offset left* "
+            << "is the mean of the output over one second (1000 whole cycles of a 1 kHz tone riding a −20 dBFS offset). "
+            << "*Settling* is how long a −6 dBFS offset takes to stay 60 dB down. The drum loop is driven 8 dB over; "
+            << "*positive / negative peak* are its largest excursions each way relative to the ceiling; "
+            << "*envelope error against what the limiter receives* compares with the filtered input when the filter is on, "
+            << "since the plain figure also counts the filter's own change (the offset gone, the loop's lowest bass turned in phase).\n\n"
+            << "| Measure | Off (default) | On |\n|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        auto settings = [] (bool dc) { auto s = styleSettings ("Clear"); s.dcFilter = dc; return s; };
+        auto both = [&] (const std::string& name, auto measure, int places, const std::string& unit)
+        {
+            const double off = measure (settings (false)), on = measure (settings (true));
+            out << "| " << name << " | " << fixed (off, places) << unit << " | " << fixed (on, places) << unit << " |\n";
+            return std::pair { off, on };
+        };
+        auto render = [&] (const LimiterChain::Settings& s, keel::test::Buffer buffer, int& latency)
+        {
+            LimiterChain chain;
+            chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+            chain.setSettings (s);
+            std::mt19937 random (31);
+            keel::test::runInBlocks (chain, buffer, random, 512);
+            latency = chain.getLatencySamples();
+            return buffer;
+        };
+        // Amplitude and phase of a whole-hertz sine over the last second, `delay` samples behind.
+        auto fit = [&] (const std::vector<float>& x, double hz, int delay)
+        {
+            double sn = 0.0, cs = 0.0;
+            const auto count = static_cast<std::size_t> (sampleRate);
+            for (std::size_t n = x.size() - count; n < x.size(); ++n)
+            {
+                const double w = 2.0 * std::numbers::pi * hz * (static_cast<double> (n) - delay) / sampleRate;
+                sn += x[n] * std::sin (w);
+                cs += x[n] * std::cos (w);
+            }
+            return std::pair { std::hypot (sn, cs) * 2.0 / static_cast<double> (count), std::atan2 (cs, sn) * 180.0 / std::numbers::pi };
+        };
+
+        int latencyOff = 0, latencyOn = 0;
+        for (double hz : { 5.0, 10.0, 20.0, 40.0, 1000.0 })
+        {
+            auto response = [&] (const LimiterChain::Settings& s, bool phase)
+            {
+                auto input = keel::test::makeSine (2, static_cast<int> (sampleRate * 5), sampleRate, hz, 0.5 * s.ceiling);
+                int latency = 0;
+                const auto output = render (s, input, latency);
+                (s.dcFilter ? latencyOn : latencyOff) = latency;
+                const auto [inAmp, inPhase] = fit (input[0], hz, 0);
+                const auto [outAmp, outPhase] = fit (output[0], hz, latency);
+                double turn = outPhase - inPhase;
+                turn -= 360.0 * std::round (turn / 360.0);
+                return phase ? turn : 20.0 * std::log10 (outAmp / inAmp);
+            };
+            const auto [off, on] = both ("Response at " + fixed (hz, 0) + " Hz", [&] (const LimiterChain::Settings& s) { return response (s, false); }, 3, " dB");
+            if (hz >= 20.0)
+                check (on > -0.02 && std::abs (off) < 0.001, "DC filter response at " + fixed (hz, 0) + " Hz");
+            if (hz == 20.0 || hz == 40.0)
+                both ("Phase at " + fixed (hz, 0) + " Hz", [&] (const LimiterChain::Settings& s) { return response (s, true); }, 1, "°");
+        }
+        out << "| Latency | " << latencyOff << " samples | " << latencyOn << " samples |\n";
+        check (latencyOff == latencyOn, "DC filter adds no latency");
+
+        {
+            auto offsetLeft = [&] (const LimiterChain::Settings& s)
+            {
+                auto input = keel::test::makeSine (2, static_cast<int> (sampleRate * 4), sampleRate, 1000.0, 0.4 * s.ceiling);
+                for (auto& ch : input)
+                    for (auto& v : ch)
+                        v += 0.1f;
+                int latency = 0;
+                const auto output = render (s, input, latency);
+                double mean = 0.0;
+                const auto count = static_cast<std::size_t> (sampleRate);
+                for (std::size_t n = output[0].size() - count; n < output[0].size(); ++n)
+                    mean += output[0][n];
+                return 20.0 * std::log10 (std::abs (mean / static_cast<double> (count)) + 1.0e-12);
+            };
+            const auto [off, on] = both ("Offset left from −20 dBFS", offsetLeft, 1, " dBFS");
+            check (on < -120.0, "DC filter removes the offset");
+        }
+
+        {
+            keel::DcFilter filter;
+            filter.prepare (sampleRate, 1);
+            filter.setEnabled (true);
+            std::vector<float> step (static_cast<std::size_t> (sampleRate), 0.5f);
+            float* p[] = { step.data() };
+            filter.process (p, 1, static_cast<int> (step.size()));
+            std::size_t last = 0;
+            for (std::size_t n = 0; n < step.size(); ++n)
+                if (std::abs (step[n]) > 0.5e-3f)
+                    last = n;
+            out << "| Settling to −60 dB | n/a | " << fixed (1000.0 * static_cast<double> (last) / sampleRate, 0) << " ms |\n";
+        }
+
+        for (bool offset : { true, false })
+        {
+            const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+            const auto skip = static_cast<std::size_t> (sampleRate);
+            auto drums = [&] (const LimiterChain::Settings& s)
+            {
+                auto reference = dry;
+                scale (reference, s.ceiling);
+                auto input = dry;
+                scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+                if (offset)
+                    for (auto& ch : input)
+                        for (auto& v : ch)
+                            v += 0.1f;
+                const auto output = processAligned (s, input, sampleRate);
+                check (keel::test::samplePeak (output) <= static_cast<float> (s.ceiling), "ceiling in DC filter drum test");
+                float up = 0.0f, down = 0.0f;
+                for (const auto& ch : output)
+                    for (std::size_t n = skip; n < ch.size(); ++n)
+                    {
+                        up = std::max (up, ch[n]);
+                        down = std::min (down, ch[n]);
+                    }
+                // What the limiter itself receives: with the filter on, the filtered input.
+                auto received = input;
+                if (s.dcFilter)
+                {
+                    keel::DcFilter filter;
+                    filter.prepare (sampleRate, 2);
+                    filter.setEnabled (true);
+                    std::mt19937 random (3);
+                    keel::test::runInBlocks (filter, received, random, 512);
+                }
+                struct { double gained, envelope, envelopeReceived, up, down; } r { keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate),
+                                                                  keel::test::envelopeErrorDb (input, output, sampleRate, skip),
+                                                                  keel::test::envelopeErrorDb (received, output, sampleRate, skip),
+                                                                  20.0 * std::log10 (up / s.ceiling), 20.0 * std::log10 (-down / s.ceiling) };
+                return r;
+            };
+            const std::string name = offset ? "Drum loop on a −20 dBFS offset" : "Drum loop, no offset";
+            const auto [off, on] = both (name + ": loudness gained", [&] (const LimiterChain::Settings& s) { return drums (s).gained; }, 2, " LU");
+            if (offset)
+            {
+                check (on > off + 0.2, "DC filter gives back the offset's headroom");
+                both (name + ": positive peak", [&] (const LimiterChain::Settings& s) { return drums (s).up; }, 2, " dB");
+                both (name + ": negative peak", [&] (const LimiterChain::Settings& s) { return drums (s).down; }, 2, " dB");
+            }
+            both (name + ": envelope error", [&] (const LimiterChain::Settings& s) { return drums (s).envelope; }, 2, " dB");
+            // The figure above counts the filter's own change (the offset gone, low bass turned in phase)
+            // as error; against the filtered input it shows what the limiter does to the transients.
+            const auto [eOff, eOn] = both (name + ": envelope error against what the limiter receives",
+                                           [&] (const LimiterChain::Settings& s) { return drums (s).envelopeReceived; }, 2, " dB");
+            check (eOn <= eOff + 0.05, "DC filter doesn't cost the limiter transient detail");
+        }
+
+        for (double hz : { 40.0, 1000.0 })
+            both ("THD+N, " + fixed (hz, 0) + " Hz, 6 dB over", [&] (const LimiterChain::Settings& s)
+                  {
+                      auto buffer = keel::test::makeSine (2, static_cast<int> (sampleRate * 3), sampleRate, hz, s.ceiling * std::pow (10.0, 6.0 / 20.0));
+                      buffer = processAligned (s, buffer, sampleRate);
+                      return keel::test::thdPlusNoiseDb (buffer[0], static_cast<std::size_t> (sampleRate * 2), sampleRate, hz);
+                  }, 1, " dB");
+        out << "\n";
+    }
+
+    //==========================================================================
     void cpuSection (double seconds)
     {
         out << "## CPU\n\n"
@@ -649,6 +828,11 @@ namespace
         {
             auto s = styleSettings ("Clear");
             s.truePeakFactor = 16;
+            row (modeName (s), s);
+        }
+        {
+            auto s = styleSettings ("Clear");
+            s.dcFilter = true;
             row (modeName (s), s);
         }
         out << "\n";
@@ -898,6 +1082,7 @@ int main (int argc, char** argv)
     transientSection();
     finePeaksSection();
     tightSection();
+    dcFilterSection();
     clipperSection();
     meterSection();
     deliverySection();

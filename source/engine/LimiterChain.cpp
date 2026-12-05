@@ -33,6 +33,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     // the total latency is too.
     lookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
 
+    dcFilter.prepare (sampleRate, channelCount);
     slowStage.prepare (sampleRate);
     dither.prepare (sampleRate);
     clipper.prepare (channelCount);
@@ -55,6 +56,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
 
 void LimiterChain::reset() noexcept
 {
+    dcFilter.reset();
     slowStage.reset();
     clipper.reset();
     oversampler.reset();
@@ -133,6 +135,8 @@ void LimiterChain::applySettings (bool structural) noexcept
     // keep it, bit for bit (see Clipper::setExactPieces).
     clipper.setExactPieces (settings.oversampling >= 32);
 
+    dcFilter.setEnabled (settings.dcFilter);
+
     dither.setBits (settings.ditherBits);
     dither.setShape (ditherShapeFor (settings));
 
@@ -194,6 +198,7 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
         for (int ch = 0; ch < pointerCount; ++ch)
             pointers[ch] = channels[ch] + start;
 
+        dcFilter.process (pointers, pointerCount, count);
         slowStage.process (pointers, pointerCount, count);
 
         if (settings.oversampling > 1)

@@ -6,7 +6,7 @@
   (Off, −14 LUFS, −16 LUFS, Custom) and the exact latency in samples and
   milliseconds, as reported to the host.
 - **Main:** Input, Ceiling, True peak with its detection grid and Tight,
-  Fine peaks, oversampling, and the three macros.
+  Fine peaks, oversampling, DC filter, and the three macros.
 - **Meters:** ten seconds of gain-reduction history; momentary, short-term
   and integrated loudness, loudness range, true peak, current reduction and
   the input's short-term loudness. They always show the real master, whatever
@@ -55,7 +55,7 @@ Original starting points, each with a one-line explanation shown beside the
 Style box: Clear (the defaults), Dense, Punch, Steady Bass, Forward and Wide.
 Choosing one sets the timing, low-end, detection, stereo and clipper controls
 and returns the macros to neutral; input, ceiling, true peak, tight, fine peaks,
-oversampling, dither and listening are left alone. The box reads "Custom" once anything
+DC filter, oversampling, dither and listening are left alone. The box reads "Custom" once anything
 differs. Sessions store parameter values, not styles; once v0.1 ships a style
 is never retuned, and new sounds arrive as new styles.
 
@@ -97,6 +97,19 @@ reconstruction's fourth derivative): 0.22, 0.015 or 0.002 dB. On the torture
 material the true peak lands within 0.01 dB of the ceiling at the 8× grid
 (0.11–0.18 dB without it), with no overs on a 32× check in any mode. Same
 latency. Measured in the report's "Ceiling" and "Tight true peak" sections.
+
+## DC filter (`source/engine/DcFilter.h`)
+
+Off by default, so earlier sessions sound the same. When on, a second-order
+Butterworth high-pass at 5 Hz removes DC offset before anything else, so an
+offset no longer pushes one polarity into the ceiling harder than the other.
+DC is a double zero, so a steady offset goes to exactly zero (the report
+measures what is left below −120 dBFS); from 20 Hz up the level changes by
+less than 0.02 dB, with about 20° of phase turn at 20 Hz. No latency.
+Switching it on fades the offset out as the filter settles (−60 dB in about
+0.3 s); switching it off fades the offset back in over 20 ms, then the audio
+passes untouched, bit for bit. Delta then includes the offset it took away.
+Measured in the report's "DC filter" section.
 
 ## Measurements
 

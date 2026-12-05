@@ -58,6 +58,12 @@ Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up
 | 4× oversampling, true peak 8×, 16-bit dither, tight | −0.016 | 0 | −0.009 | 0 |
 | 4× oversampling, true peak 8×, 24-bit dither, tight | −0.014 | 0 | −0.007 | 0 |
 | 4× oversampling, true peak 8×, fine peaks, tight | −0.014 | 0 | −0.007 | 0 |
+| No oversampling, sample peak, DC filter | 0.000 | 0 | (7.45, not guaranteed) | n/a |
+| No oversampling, true peak 8×, DC filter | −0.213 | 0 | −0.112 | 0 |
+| 4× oversampling, sample peak, DC filter | 0.000 | 0 | (0.48, not guaranteed) | n/a |
+| 4× oversampling, true peak 8×, DC filter | −0.213 | 0 | −0.146 | 0 |
+| 32× oversampling, sample peak, DC filter | 0.000 | 0 | (0.68, not guaranteed) | n/a |
+| 32× oversampling, true peak 8×, DC filter | −0.213 | 0 | −0.134 | 0 |
 
 ## Latency and null
 
@@ -164,6 +170,33 @@ The true-peak stage bounding each grid interval's peak with a cubic instead of a
 | Drum loop 8 dB over: crest factor | 10.31 dB | 10.42 dB |
 | Drum loop 8 dB over: envelope error | 2.09 dB | 2.03 dB |
 
+## DC filter
+
+Removing DC offset before the limiter (off by default; a second-order Butterworth high-pass at 5 Hz, see `source/engine/DcFilter.h`). Clear style otherwise (4× oversampling, true peak 8×, ceiling −1 dB), 48 kHz. *Response* is a sine 6 dB under the ceiling through the whole chain, fitted over one second after settling, relative to the input (phase at the reported latency). *Offset left* is the mean of the output over one second (1000 whole cycles of a 1 kHz tone riding a −20 dBFS offset). *Settling* is how long a −6 dBFS offset takes to stay 60 dB down. The drum loop is driven 8 dB over; *positive / negative peak* are its largest excursions each way relative to the ceiling; *envelope error against what the limiter receives* compares with the filtered input when the filter is on, since the plain figure also counts the filter's own change (the offset gone, the loop's lowest bass turned in phase).
+
+| Measure | Off (default) | On |
+|---|---|---|
+| Response at 5 Hz | 0.000 dB | −3.010 dB |
+| Response at 10 Hz | 0.000 dB | −0.263 dB |
+| Response at 20 Hz | 0.000 dB | −0.017 dB |
+| Phase at 20 Hz | 0.0° | 20.7° |
+| Response at 40 Hz | 0.000 dB | −0.001 dB |
+| Phase at 40 Hz | 0.0° | 10.2° |
+| Response at 1000 Hz | 0.000 dB | 0.000 dB |
+| Latency | 465 samples | 465 samples |
+| Offset left from −20 dBFS | −20.0 dBFS | −180.0 dBFS |
+| Settling to −60 dB | n/a | 295 ms |
+| Drum loop on a −20 dBFS offset: loudness gained | 4.06 LU | 4.40 LU |
+| Drum loop on a −20 dBFS offset: positive peak | −0.27 dB | −0.27 dB |
+| Drum loop on a −20 dBFS offset: negative peak | −2.08 dB | −1.08 dB |
+| Drum loop on a −20 dBFS offset: envelope error | 2.22 dB | 5.11 dB |
+| Drum loop on a −20 dBFS offset: envelope error against what the limiter receives | 2.22 dB | 2.04 dB |
+| Drum loop, no offset: loudness gained | 4.32 LU | 4.40 LU |
+| Drum loop, no offset: envelope error | 2.09 dB | 2.61 dB |
+| Drum loop, no offset: envelope error against what the limiter receives | 2.09 dB | 2.04 dB |
+| THD+N, 40 Hz, 6 dB over | −149.4 dB | −148.2 dB |
+| THD+N, 1000 Hz, 6 dB over | −147.7 dB | −152.2 dB |
+
 ## Clipper aliasing
 
 A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA.
@@ -235,23 +268,24 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 
 | Mode | CPU (one core) |
 |---|---|
-| No oversampling, sample peak | 0.22 % |
-| No oversampling, true peak 8× | 2.02 % |
-| 2× oversampling, sample peak | 1.43 % |
-| 2× oversampling, true peak 8× | 3.08 % |
-| 4× oversampling, sample peak | 2.40 % |
-| 4× oversampling, true peak 8× | 4.05 % |
-| 8× oversampling, sample peak | 4.17 % |
-| 8× oversampling, true peak 8× | 5.82 % |
-| 16× oversampling, sample peak | 7.70 % |
-| 16× oversampling, true peak 8× | 9.35 % |
-| 32× oversampling, sample peak | 14.80 % |
-| 32× oversampling, true peak 8× | 16.44 % |
-| 4× oversampling, true peak 8×, Forward style (clipper on) | 4.66 % |
-| 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.79 % |
-| 4× oversampling, true peak 8×, fine peaks | 4.40 % |
-| 4× oversampling, true peak 8×, tight | 4.42 % |
-| 4× oversampling, true peak 16×, tight | 6.58 % |
-| 4× oversampling, true peak 16× | 5.60 % |
+| No oversampling, sample peak | 0.21 % |
+| No oversampling, true peak 8× | 1.95 % |
+| 2× oversampling, sample peak | 1.12 % |
+| 2× oversampling, true peak 8× | 2.57 % |
+| 4× oversampling, sample peak | 1.86 % |
+| 4× oversampling, true peak 8× | 3.13 % |
+| 8× oversampling, sample peak | 3.21 % |
+| 8× oversampling, true peak 8× | 5.58 % |
+| 16× oversampling, sample peak | 5.72 % |
+| 16× oversampling, true peak 8× | 7.03 % |
+| 32× oversampling, sample peak | 11.43 % |
+| 32× oversampling, true peak 8× | 15.04 % |
+| 4× oversampling, true peak 8×, Forward style (clipper on) | 3.55 % |
+| 4× oversampling, true peak 8×, Dense style (slow stage on) | 3.65 % |
+| 4× oversampling, true peak 8×, fine peaks | 3.78 % |
+| 4× oversampling, true peak 8×, tight | 3.50 % |
+| 4× oversampling, true peak 16×, tight | 5.32 % |
+| 4× oversampling, true peak 16× | 4.53 % |
+| 4× oversampling, true peak 8×, DC filter | 3.21 % |
 
 Result: all checks passed.

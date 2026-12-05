@@ -41,6 +41,7 @@ namespace
     const juce::ParameterID finePeaksId { ids::finePeaks, 1 };
     const juce::ParameterID tightTruePeakId { ids::tightTruePeak, 1 };
     const juce::ParameterID deliveryCheckId { ids::deliveryCheck, 1 };
+    const juce::ParameterID dcFilterId { ids::dcFilter, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16, 32 };
@@ -148,6 +149,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // Off by default: earlier sessions sound the same.
     layout.add (std::make_unique<juce::AudioParameterBool> (tightTruePeakId, "Tight True Peak", false));
 
+    // Removes DC offset before the limiter, so both polarities reach the ceiling
+    // alike. Off by default: earlier sessions sound the same.
+    layout.add (std::make_unique<juce::AudioParameterBool> (dcFilterId, "DC Filter", false));
+
     // Checks the meters against a delivery spec (DeliverySpec.h). Meter-only, off by default.
     {
         juce::StringArray checks { "No check" };
@@ -194,6 +199,7 @@ KeelProcessor::KeelProcessor()
     ditherShapeParam = parameters.getRawParameterValue (ditherShapeId.getParamID());
     finePeaksParam = parameters.getRawParameterValue (finePeaksId.getParamID());
     tightTruePeakParam = parameters.getRawParameterValue (tightTruePeakId.getParamID());
+    dcFilterParam = parameters.getRawParameterValue (dcFilterId.getParamID());
 
     // Latency changes (oversampling, true peak) are reported from the message thread.
     startTimerHz (10);
@@ -230,6 +236,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.ditherShape = juce::jlimit (0, 1, juce::roundToInt (ditherShapeParam->load()));
     settings.finePeaks = finePeaksParam->load() > 0.5f;
     settings.tightTruePeak = tightTruePeakParam->load() > 0.5f;
+    settings.dcFilter = dcFilterParam->load() > 0.5f;
     return settings;
 }
 

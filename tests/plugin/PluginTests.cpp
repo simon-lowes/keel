@@ -422,6 +422,37 @@ TEST_CASE ("Tight true peak is off by default and in sessions saved before it ex
     CHECK (value (restored, keel::ids::tightTruePeak) == 0.0f);
 }
 
+TEST_CASE ("DC filter is off by default and in sessions saved before it existed", "[plugin][state]")
+{
+    keel::KeelProcessor source;
+    CHECK (value (source, keel::ids::dcFilter) == 0.0f);
+
+    // A session from before the parameter: its state has no entry for it.
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    int removed = 0;
+    for (auto* child = xml->getFirstChildElement(); child != nullptr;)
+    {
+        auto* next = child->getNextElement();
+        if (child->getStringAttribute ("id") == keel::ids::dcFilter)
+        {
+            xml->removeChildElement (child, true);
+            ++removed;
+        }
+        child = next;
+    }
+    REQUIRE (removed == 1);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    keel::KeelProcessor restored;
+    set (restored, keel::ids::dcFilter, 1.0f);
+    restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+    CHECK (value (restored, keel::ids::dcFilter) == 0.0f);
+}
+
 TEST_CASE ("Noise shape is Gentle by default and in sessions saved before it existed", "[plugin][state][dither]")
 {
     keel::KeelProcessor source;
