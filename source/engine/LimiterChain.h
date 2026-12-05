@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Clipper.h"
+#include "DcFilter.h"
 #include "Dither.h"
 #include "Oversampler.h"
 #include "PeakLimiter.h"
@@ -13,8 +14,12 @@
 namespace keel
 {
 
-/** The whole limiter: slow stage, oversample, clipper, fast peak stage,
+/** The whole limiter: optional DC filter, slow stage, oversample, clipper, fast peak stage,
     downsample, safety stage, optional dither.
+
+    The DC filter (off by default) is the one part that filters the audio: it
+    removes offset before the slow stage, so with it on the chain no longer
+    nulls below about 20 Hz. It adds no latency.
 
     The slow stage rides the level gently at the base rate (no latency), then the
     fast stage catches whatever peaks remain.
@@ -65,6 +70,10 @@ public:
         // steady high-frequency content doesn't wobble with the sample phase
         // (see PeakLimiter). Off by default: it's how Keel played before.
         bool finePeaks = false;
+
+        // Remove DC offset before anything else (see DcFilter). Off by default:
+        // it's how Keel played before.
+        bool dcFilter = false;
 
         // Fast stage: 1 one gain for all channels; below 1 each channel limits
         // more on its own, with bass pulling the link back up (lowBandLink).
@@ -144,6 +153,7 @@ private:
     int channelCount = 1, maxBlock = 512, lookaheadBase = 1;
 
     Settings settings;
+    DcFilter dcFilter;
     SlowStage slowStage;
     Clipper clipper;
     bool clipperOn = false;

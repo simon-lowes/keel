@@ -10,7 +10,7 @@ figure, the cell says so: Keel publishing it at all is the point.
 
 A change is merged only if every figure here improves or holds.
 
-Last updated: 2026-12-05 (ARIB TR-B32 in the Delivery Check).
+Last updated: 2026-12-05 (DC filter).
 
 ## Measured quality
 
@@ -23,7 +23,7 @@ ceiling −1 dB).
 | True-peak overs on a 32× grid, true-peak mode | 0 in every mode (32× oversampling and Tight included); max −0.001 dB under the ceiling (16× grid, Tight) | Pro-L 2: 4× OS and ≥0.1 ms lookahead "in most cases" keep inter-sample peaks within 0.1 dB ([manual](https://www.fabfilter.com/help/pro-l/using/truepeaklimiting)); Elephant: 0.1–0.2 dB guard, "usually, but not always" ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | 0, always | Keel ahead |
 | True-peak headroom wasted (default 8× detector) | 0.113–0.152 dB by default; **0.006–0.007 dB with Tight** (new option, off by default; 0.009 dB with 16-bit dither; 16× 0.001 dB; 4× 0.082–0.107 dB against 0.45–0.84) | Pro-L 2: inter-sample peaks "within 0.1 dB" of the ceiling "in most cases" ([manual](https://www.fabfilter.com/help/pro-l/using/truepeaklimiting)) | ≤ 0.05 dB at 8× | **met with Tight**: a provable per-interval bound, so 0 overs and under 0.01 dB unused |
 | Latency reported = measured | exact, every mode | not published by any vendor | exact | held |
-| Null at zero gain reduction | ≤ −138.5 dBFS, every mode (32× included) | not published | < −120 dBFS | held |
+| Null at zero gain reduction | ≤ −138.5 dBFS, every mode (32× included; the DC filter, a filter by design, has its own row) | not published | < −120 dBFS | held |
 | Latency, default mode | 442 samples = 10.02 ms at 44.1 kHz | Pro-L 2: true peak alone adds "about 5 ms" ([manual](https://www.fabfilter.com/help/pro-l/using/truepeaklimiting)); Elephant: 24 ms fixed ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | ≤ 10 ms | small |
 | THD+N, steady sine 3/6/12 dB over, 40/80/160 Hz/1 kHz | −146.5 to −151.7 dB (float floor; low-end hold keeps gain still) | not published | < −120 dB | held |
 | THD+N at 40 Hz, 6 dB over, hold off → on (no OS) | −39.2 → −153.0 dB | not published | > 20 dB improvement | held |
@@ -37,12 +37,14 @@ ceiling −1 dB).
 | Dither noise floor, 16-bit TPDF flat | −96.3 dBFS (theory −96.3) | not published | theory ±0.3 dB | held |
 | Dither, ITU-R 468-weighted noise floor vs flat TPDF, 16-bit, best shape (44.1 / 48 / 96 kHz) | **−4.6 / −5.5 / −11.8 dB with Hearing** (new shape); Gentle −0.6 / −1.3 / −6.9 dB | not published (Pro-L 2 names its shapes, gives no figures: [manual](https://www.fabfilter.com/help/pro-l)) | ≥ 4 dB quieter than flat at 44.1 kHz | **met**; cost: unweighted +7.8 dB, A-weighted +3.3 dB at 44.1 kHz (noise moved above 15 kHz) |
 | CPU, default mode, 44.1 kHz stereo, one core | 4.05 % on the 2026-12-05 CI runner (`report.md`; the runner before read 3.36 % for the same default path, so treat CI figures as relative). 2026-12-05 same-machine A/B, main vs Tight branch with it off: 4.07–4.09 % vs 4.09–4.12 %: noise. 2026-12-04 same-machine A/B, main vs Fine-peaks branch with it off: 3.64–3.89 % vs 3.85–3.98 %, fast stage alone 77–80 ms vs 75–82 ms per 10 s at 176.4 kHz: run-to-run noise | not published | ≤ 3.5 % on the reference runner | held (same-machine A/Bs; the newer CI runner is slower throughout) |
+| CPU, DC filter on (default mode otherwise) | the filter alone 0.02 % of a core (2.5 ns per sample); same-machine A/B in the chain, alternating: 2.83–3.32 % off vs 2.85–3.31 % on (noise). The report row (3.72–3.93 %) is the run's last and reads high from its position, not the filter | not published | ≤ +5 % over off | baseline |
 | CPU, Fine peaks on (default mode otherwise) | 4.31 % against 3.79 % off, same run | not published | ≤ +15 % over off | baseline |
 | CPU, Tight on (default mode otherwise) | same-machine A/B: 4.47–4.49 % against 4.09–4.12 % off (+10 %); CI runner 4.42 % against 4.05 % (+9 %); 16× grid 6.62–7.02 % against 5.64–5.67 % | not published | ≤ +15 % over off at 8× | baseline |
 | Tight true peak, what else it changes (Clear, 6 dB over; `report.md`, Tight true peak) | drum loop true peak −0.187 → −0.008 dB, loudness gained 4.32 → 4.43 LU, envelope error 2.09 → 2.03 dB, crest 10.31 → 10.42 dB; THD+N 1 kHz −147.7 → −152.7 dB; twin tone all other −48.7 → −63.2 dB; SMPTE −91.5 → −91.4 dB, twin-tone products −103.3 → −102.9 dB, THD+N 40 Hz −149.4 → −149.1 dB (all still past their targets) | not published | every row still within its own target | baseline |
 | CPU, 16× OS + true peak | 7.52 % | not published | ≤ 8 % | baseline |
 | CPU, 32× OS + true peak (new) | 12.89 % (CI runner, same run as 16× + true peak at 7.44 %: 1.73×) | not published | ≤ 2× the 16× figure | baseline |
 | Delivery check on harness masters (`report.md`, Delivery check) | broadcast master (−24.0 LUFS, −8.0 dBTP) passes R 128, A/85 and A/85 streaming; loud master at a −2 dB ceiling reads −2.2 dBTP and passes Spotify's −2 dBTP rule; audio bit-identical with the check on (plug-in test) | not published | pass where the master is made for the spec; never changes the audio | held |
+| DC filter (new option, off by default; Clear, 48 kHz, whole chain; `report.md`, DC filter) | offset left from −20 dBFS: **−180 dBFS** (a double zero at DC); response −0.017 dB / 20.7° at 20 Hz, −0.001 dB / 10.2° at 40 Hz, 0.000 dB at 1 kHz; −3.0 dB at 5 Hz; settles to −60 dB in 295 ms; no latency; drum loop on a −20 dBFS offset, 8 dB over: negative peak −2.08 → −1.08 dB, loudness gained 4.06 → 4.40 LU, envelope error against what the limiter receives 2.22 → 2.04 dB; without an offset: loudness 4.32 → 4.40 LU, envelope error against what the limiter receives 2.09 → 2.04 dB (against the raw input 2.22 → 5.11 and 2.09 → 2.61 dB: that figure counts the filter's own change, the offset gone and the loop's lowest bass turned in phase, as error); THD+N 40 Hz −149.4 → −148.2 dB, 1 kHz −147.7 → −152.2 dB | Pro-L 2 and Elephant: optional DC filter, no figures ([Pro-L 2 manual](https://www.fabfilter.com/help/pro-l); [Elephant user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | offset below −120 dBFS; ≤ 0.02 dB from 20 Hz up; no latency | **met** |
 | Objective perceptual score (ViSQOL, Apache-2.0) | not yet measured | not published | add to harness | open |
 
 ## Features
@@ -62,7 +64,7 @@ ceiling −1 dB).
 | Streaming normalisation preview | −14, −16, custom | none found | held | Keel ahead |
 | Loudness standards | streaming preview (−14, −16, custom) and a Delivery Check against EBU R 128-2023 (−23 LUFS ±1 LU, −1 dBTP; [R 128 v5.0](https://tech-qual.ebu.ch/files/live/sites/tech/files/shared/r/r128v5_0.pdf)), ATSC A/85:2026 (−24 LKFS ±2, −2 dBTP), A/85:2026 streaming (−27 to −23 LKFS, −2 dBTP; [A/85:2026](https://www.atsc.org/wp-content/uploads/2026/07/A85-2026-07.pdf)), Spotify (−1 dBTP, −2 above −14 LUFS) and **ARIB TR-B32** (−24 LKFS ±1, −1 dBTP, as [ITU-R BS.2434-0](https://www.itu.int/dms_pub/itu-r/opb/rep/R-REP-BS.2434-2018-PDF-E.pdf) Tables 1–2 and §4.2 report them; new); one-line verdict with the miss in LU and dB | Pro-L 2: EBU R128, ATSC A/85, TR-B32, custom ([manual](https://www.fabfilter.com/help/pro-l)) | every standard Pro-L 2 lists | **held**: every broadcast standard Pro-L 2 lists, plus A/85's 2026 streaming range, Spotify and a pass/fail verdict; a custom delivery target is still missing |
 | Dither | TPDF, 16/20/24-bit; flat, Gentle (first order) or Hearing (9th order, fitted to the threshold of hearing per sample rate) | Pro-L 2: three noise shapes ([manual](https://www.fabfilter.com/help/pro-l)) | 2–3 shapes | **held**: three choices, each measured in the report |
-| DC offset filter | no (PLAN lists it as optional) | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)) | optional | open |
+| DC offset filter | **yes** (new "DC Filter" switch, off by default: 2nd-order Butterworth high-pass at 5 Hz before everything else, no latency, fades on switching off) | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)); Elephant: DC filter first in its chain ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | optional | **held**, with published response figures |
 | Published measurements | full report in CI | none found | held | Keel ahead |
 | Price | undecided (research: $79–149) | Pro-L 2 $199; Uni-L $199 direct ([Tape Op](https://tapeop.com/reviews/gear/174/tone-projects-uni-l-master-limiter-plug-in)) | below $199 | Simon |
 
@@ -82,8 +84,14 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
    Existing styles are never retuned.
 3. ViSQOL in the harness.
 4. External side-chain.
-5. DC offset filter (optional, Pro-L 2 and Elephant both have one).
-6. Exact pieces for the clipper at 8× and 16× as an option: the 16× column
+5. Research refresh: newer limiters not yet in `docs/research.md`, seen in a
+   2026-12-05 search: Softube Limit Pro ([Production Expert](https://www.production-expert.com/production-expert-1/softube-releases-limit-pro-and-limit-go-limiter-plugins)),
+   Leapwing Limitone ([SOS](https://www.soundonsound.com/news/leapwing-audio-introduce-limitone)),
+   CEDAR Apex ([SOS](https://www.soundonsound.com/news/cedar-audio-launch-apex)). Read
+   their public pages and reviews for rows to add. No Pro-L 3 found.
+6. Custom delivery target in the Delivery Check (the one loudness-standards
+   item Pro-L 2 lists that Keel lacks).
+7. Exact pieces for the clipper at 8× and 16× as an option: the 16× column
    (−126 dB with a medium or soft knee, worse than order 1) is limited by the
    same subtraction rounding that 32× now avoids; exact pieces should reach
    about −150 dB. Off by default, since it changes output at the −126 dB level.
@@ -92,6 +100,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 | Date | Change | Before → after |
 |---|---|---|
+| 2026-12-05 | DC filter (new "DC Filter" switch, off by default): 2nd-order Butterworth high-pass at 5 Hz before the slow stage, double precision, no latency | DC offset filter feature row open → held; new measured row met (offset −20 → −180 dBFS, −0.017 dB at 20 Hz); 0 sample and true-peak overs in 6 new DC-filter modes; every existing report figure byte-identical (diff is new rows and CPU only; local main report matches CI's apart from CPU); default CPU same-machine 3.23 % main vs 3.18–3.19 % branch (noise) |
 | 2026-12-05 | ARIB TR-B32 appended to the Delivery Check (meter-only; saved choices keep their index, tested) | loudness-standards row: TR-B32 gap closed (every Pro-L 2 broadcast standard now covered; custom target still open); broadcast master (−24.0 LUFS, −8.0 dBTP) passes TR-B32; every audio figure byte-identical (report diff is the new column, plus CPU timing not committed) |
 | 2026-12-05 | Tight true peak (new "Tight True Peak" switch, off by default): the true-peak stage bounds each grid interval with a cubic and Bernstein's inequality instead of aiming the grid's worst-case margin low; the main stage aims where the bound allows | true-peak headroom wasted at 8× 0.113–0.152 → 0.006–0.007 dB with Tight (row open → met); 0 sample or true-peak overs in all 21 Tight modes on the 32× check; same latency; every existing report figure byte-identical (diff is new rows and CPU only); default CPU same-machine A/B 4.07–4.09 % main vs 4.09–4.12 % branch (noise); Tight +10 % at 8× |
 | 2026-12-05 | 32× oversampling (new choice appended to Oversampling; a fifth half-band stage, 27 taps) and exact pieces for the order-2 clipper at 32× | maximum oversampling 16× → 32× (feature row open → held); clipper aliasing at 32×, 6 dB over, hard knee −150.1 dB (16×: −126.5); 32× nulls at −138.5 dBFS with the same latency as 16×; 0 sample or true-peak overs at 32×; every existing figure byte-identical in the report (factors up to 16 bit-identical, tested); default CPU same-machine A/B 3.90–4.03 % main vs 3.89–3.98 % branch (noise); CI runner default 3.28 % (3.36 % before), 32× + true peak 12.89 % |
