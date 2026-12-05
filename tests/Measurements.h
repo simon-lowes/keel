@@ -107,7 +107,7 @@ namespace keel::test
     {
         constexpr int block = 512;
         keel::Oversampler oversampler;
-        oversampler.prepare (1, block, 16);
+        oversampler.prepare (1, block, 32);
         oversampler.setFactor (factor);
 
         keel::Clipper clipper;
@@ -115,6 +115,7 @@ namespace keel::test
         clipper.setThreshold (1.0);
         clipper.setKnee (knee);
         clipper.setOrder (order);
+        clipper.setExactPieces (factor >= 32); // as LimiterChain does
 
         const int total = 4 * fftSize; // the last fftSize samples are steady state
         std::vector<float> signal (static_cast<std::size_t> (total));

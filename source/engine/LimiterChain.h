@@ -53,7 +53,7 @@ public:
         double releaseAdaptivity = 0.0; // 0..1, both stages
         double ride = 0.0;              // 0..1: slow stage amount
         double rideReleaseSeconds = 0.25;
-        int oversampling = 1;         // 1, 2, 4, 8 or 16
+        int oversampling = 1;         // 1, 2, 4, 8, 16 or 32
         bool truePeak = false;
         int truePeakFactor = 8;       // detector grid: 4, 8 or 16
 
@@ -104,7 +104,7 @@ public:
     /** The clipper's threshold for these settings relative to the fast stage's target (linear, >= 1). */
     static double clipThresholdFor (const Settings& s) noexcept;
 
-    static constexpr int maxOversampling = 16;
+    static constexpr int maxOversampling = 32;
 
     void prepare (double sampleRate, int numChannels, int maxBlockSize, double lookaheadSeconds, double maxHoldSeconds);
     void reset() noexcept;
@@ -129,7 +129,7 @@ public:
     std::uint64_t getSafetyCatches() const noexcept;
 
 private:
-    static int factorIndex (int factor) noexcept;   // 1, 2, 4, 8, 16 -> 0..4
+    static int factorIndex (int factor) noexcept;   // 1, 2, 4, 8, 16, 32 -> 0..5
     static int detectorIndex (int factor) noexcept; // 1, 4, 8, 16 -> 0..3
     bool safetyActive (const Settings& s) const noexcept { return s.truePeak || s.oversampling > 1; }
     int safetyFactor (const Settings& s) const noexcept { return s.truePeak ? s.truePeakFactor : 1; }
@@ -144,7 +144,7 @@ private:
     bool clipperOn = false;
     Dither dither;
     Oversampler oversampler;
-    std::array<PeakLimiter, 5> peakStages;     // one per oversampling factor
+    std::array<PeakLimiter, 6> peakStages;     // one per oversampling factor
     std::array<TruePeakStage, 4> safetyStages; // one per detector factor
     PeakLimiter* peak = nullptr;
     TruePeakStage* safety = nullptr;

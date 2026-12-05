@@ -12,7 +12,7 @@ namespace
 {
     // Half-lengths (K, for 4K - 1 taps) of each stage, first stage first, and the
     // stopband attenuation they're designed for.
-    constexpr std::array<std::size_t, Oversampler::maxStages> stageHalfLengths { 52, 10, 7, 6 };
+    constexpr std::array<std::size_t, Oversampler::maxStages> stageHalfLengths { 52, 10, 7, 6, 7 };
     constexpr double stageAttenuationDb = 140.0;
 }
 

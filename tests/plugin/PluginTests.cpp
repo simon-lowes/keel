@@ -190,7 +190,7 @@ TEST_CASE ("A session saved before M6 loads with neutral macros and the master i
 
 TEST_CASE ("Delta is silent when nothing is limited, in every oversampling mode", "[plugin]")
 {
-    for (float factor : { 0.0f, 2.0f, 4.0f })
+    for (float factor : { 0.0f, 2.0f, 4.0f, 5.0f })
     {
         keel::KeelProcessor processor;
         set (processor, keel::ids::oversampling, factor);

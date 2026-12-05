@@ -25,12 +25,12 @@ namespace
 
 TEST_CASE ("Oversampler round trip is a pure delay in the passband", "[engine]")
 {
-    const int factor = GENERATE (1, 2, 4, 8, 16);
+    const int factor = GENERATE (1, 2, 4, 8, 16, 32);
     const double sampleRate = GENERATE (44100.0, 48000.0);
     CAPTURE (factor, sampleRate);
 
     keel::Oversampler os;
-    os.prepare (2, 512, 16);
+    os.prepare (2, 512, 32);
     os.setFactor (factor);
     REQUIRE (os.getFactor() == factor);
     REQUIRE (os.getLatencySamples() == os.latencyForFactor (factor));
@@ -56,9 +56,9 @@ TEST_CASE ("Oversampler round trip is a pure delay in the passband", "[engine]")
 TEST_CASE ("Oversampler latency is short enough to live with", "[engine]")
 {
     keel::Oversampler os;
-    os.prepare (1, 64, 16);
+    os.prepare (1, 64, 32);
     CHECK (os.latencyForFactor (1) == 0);
-    for (int f : { 2, 4, 8, 16 })
+    for (int f : { 2, 4, 8, 16, 32 })
     {
         CAPTURE (f);
         CHECK (os.latencyForFactor (f) <= 128); // under 3 ms at 44.1 kHz
@@ -67,12 +67,12 @@ TEST_CASE ("Oversampler latency is short enough to live with", "[engine]")
 
 TEST_CASE ("Oversampler downsampling rejects what lies above the base Nyquist", "[engine]")
 {
-    const int factor = GENERATE (2, 4, 8, 16);
+    const int factor = GENERATE (2, 4, 8, 16, 32);
     CAPTURE (factor);
     const double sampleRate = 44100.0;
 
     keel::Oversampler os;
-    os.prepare (1, 256, 16);
+    os.prepare (1, 256, 32);
     os.setFactor (factor);
 
     // A full-scale tone at 24.1 kHz and above (the start of the first stage's
@@ -107,17 +107,42 @@ TEST_CASE ("Oversampler downsampling rejects what lies above the base Nyquist", 
 TEST_CASE ("Oversampler doesn't allocate while processing or switching", "[engine]")
 {
     keel::Oversampler os;
-    os.prepare (2, 512, 16);
+    os.prepare (2, 512, 32);
 
     auto buffer = keel::test::makeBuffer (2, 512);
     float* pointers[] = { buffer[0].data(), buffer[1].data() };
 
     keel::test::AllocationCounter counter;
-    for (int f : { 1, 2, 4, 8, 16 })
+    for (int f : { 1, 2, 4, 8, 16, 32 })
     {
         os.setFactor (f);
         os.upsample (pointers, 2, 512);
         os.downsample (pointers, 2, 512);
     }
     CHECK (counter.count() == 0);
+}
+
+TEST_CASE ("Oversampler factors up to 16 are bit-identical whether prepared for 16 or 32", "[engine]")
+{
+    // 32x arrived later as one more stage on the end; it must leave every
+    // earlier factor sounding exactly as it did.
+    const int factor = GENERATE (1, 2, 4, 8, 16);
+    CAPTURE (factor);
+
+    keel::Oversampler before, after;
+    before.prepare (2, 512, 16);
+    after.prepare (2, 512, 32);
+    before.setFactor (factor);
+    after.setFactor (factor);
+    REQUIRE (before.getLatencySamples() == after.getLatencySamples());
+
+    std::mt19937 random (7);
+    const auto input = keel::test::makeTorture (2, 20000, 44100.0, random);
+    auto a = input;
+    auto b = input;
+    std::mt19937 blocksA (11), blocksB (11);
+    RoundTrip tripA { before }, tripB { after };
+    keel::test::runInBlocks (tripA, a, blocksA, 512);
+    keel::test::runInBlocks (tripB, b, blocksB, 512);
+    CHECK (a == b);
 }

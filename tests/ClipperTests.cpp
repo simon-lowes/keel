@@ -122,6 +122,67 @@ TEST_CASE ("ADAA cuts aliasing well below plain clipping", "[engine]")
     CHECK (aliasingDb (1, 2, knee, testBin, 4.0) < aliasingDb (1, 1, knee, testBin, 4.0));
 }
 
+TEST_CASE ("Clipper exact pieces agree with the subtracted second-order form", "[engine]")
+{
+    // Where the points are far apart the subtracted form is well conditioned,
+    // so the closed form must give the same answer; where they coincide it must
+    // reduce to the static curve's residual.
+    const double knee = GENERATE (0.0, 0.3, 1.0);
+    const double k = 0.5 * knee;
+    CAPTURE (knee);
+
+    auto subtracted = [k] (double u0, double u1, double u2)
+    {
+        auto divided = [k] (double x, double y) { return (keel::Clipper::residual2 (x, k) - keel::Clipper::residual2 (y, k)) / (x - y); };
+        return 2.0 / (u0 - u2) * (divided (u0, u1) - divided (u1, u2));
+    };
+
+    std::mt19937 random (5);
+    std::uniform_real_distribution<double> unit (0.0, 1.0);
+    int checked = 0;
+    for (int trial = 0; trial < 20000; ++trial)
+    {
+        const double u0 = -6.0 + 12.0 * unit (random);
+        const double u1 = u0 + (unit (random) < 0.5 ? -1.0 : 1.0) * (0.05 + 0.2 * unit (random));
+        const double u2 = u1 + (unit (random) < 0.5 ? -1.0 : 1.0) * (0.05 + 0.2 * unit (random));
+        if (std::abs (u0 - u2) < 0.05)
+            continue;
+        double r = 0.0;
+        if (! keel::Clipper::samePieceSecondOrder (u0, u1, u2, k, r))
+            continue;
+        CAPTURE (u0, u1, u2);
+        CHECK (std::abs (r - subtracted (u0, u1, u2)) < 1.0e-9);
+        ++checked;
+    }
+    CHECK (checked > 5000);
+
+    for (double u = -6.0; u <= 6.0; u += 0.01)
+    {
+        double r = 0.0;
+        REQUIRE (keel::Clipper::samePieceSecondOrder (u, u, u, k, r));
+        CHECK (std::abs (r - keel::Clipper::residual (u, k)) < 1.0e-12);
+    }
+
+    // Points on different pieces are left to the general form.
+    double r = 0.0;
+    CHECK_FALSE (keel::Clipper::samePieceSecondOrder (0.5 - k, 1.5 + k, 1.6 + k, k, r));
+    CHECK_FALSE (keel::Clipper::samePieceSecondOrder (2.0 + k, 1.9 + k, -2.0 - k, k, r));
+}
+
+TEST_CASE ("At 32x the clipper aliases no more than at 16x", "[engine]")
+{
+    // Order 2 at 32x uses the exact pieces; without them the subtracted form's
+    // rounding left +12 dB at 32x 15 dB worse than at 16x.
+    const double knee = GENERATE (0.0, 0.5, 1.0);
+    const double overDb = GENERATE (6.0, 12.0);
+    CAPTURE (knee, overDb);
+    const double amplitude = std::pow (10.0, overDb / 20.0);
+    const double at16 = aliasingDb (2, 16, knee, testBin, amplitude);
+    const double at32 = aliasingDb (2, 32, knee, testBin, amplitude);
+    CAPTURE (at16, at32);
+    CHECK (at32 <= at16 + 0.5);
+}
+
 TEST_CASE ("Clipper aliasing table", "[.report][report]")
 {
     // Prints the table in docs/measurements/clipper-aliasing.md.
@@ -130,7 +191,7 @@ TEST_CASE ("Clipper aliasing table", "[.report][report]")
         {
             const double amplitude = std::pow (10.0, overDb / 20.0);
             std::printf ("knee %.1f, %+.0f dB over:\n", knee, overDb);
-            for (int factor : { 1, 2, 4, 8, 16 })
+            for (int factor : { 1, 2, 4, 8, 16, 32 })
                 std::printf ("  %2dx  plain %7.1f  ADAA1 %7.1f  ADAA2 %7.1f dB\n", factor,
                              aliasingDb (0, factor, knee, testBin, amplitude),
                              aliasingDb (1, factor, knee, testBin, amplitude),

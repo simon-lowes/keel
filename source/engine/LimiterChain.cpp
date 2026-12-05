@@ -9,7 +9,7 @@ namespace keel
 
 int LimiterChain::factorIndex (int factor) noexcept
 {
-    return std::clamp (std::bit_width (static_cast<unsigned> (std::max (factor, 1))) - 1, 0, 4);
+    return std::clamp (std::bit_width (static_cast<unsigned> (std::max (factor, 1))) - 1, 0, 5);
 }
 
 int LimiterChain::detectorIndex (int factor) noexcept
@@ -129,6 +129,9 @@ void LimiterChain::applySettings (bool structural) noexcept
     clipper.setThreshold (peakSettings.ceiling * clipThresholdFor (settings));
     clipper.setKnee (settings.clipKnee);
     clipper.setOrder (settings.clipOrder);
+    // 32x is where the subtracted form starts to lose precision; earlier factors
+    // keep it, bit for bit (see Clipper::setExactPieces).
+    clipper.setExactPieces (settings.oversampling >= 32);
 
     dither.setBits (settings.ditherBits);
     dither.setShape (ditherShapeFor (settings));

@@ -199,7 +199,7 @@ TEST_CASE ("Below the ceiling, no detection setting colours the sound", "[engine
 {
     // The milestone's test: the crossovers live in the sidechain only, so with
     // no gain reduction the output nulls against the delayed input in every mode.
-    const int oversampling = GENERATE (1, 2, 4, 8, 16);
+    const int oversampling = GENERATE (1, 2, 4, 8, 16, 32);
     const int truePeak = GENERATE (0, 8);
     const double link = GENERATE (0.0, 0.5, 1.0);
     CAPTURE (oversampling, truePeak, link);
