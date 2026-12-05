@@ -78,7 +78,8 @@ TEST_CASE ("LimiterChain never crosses the ceiling", "[engine]")
     const int oversampling = GENERATE (1, 2, 4, 16, 32);
     const int truePeak = GENERATE (0, 4, 8, 16);
     const bool finePeaks = GENERATE (false, true);
-    CAPTURE (oversampling, truePeak, finePeaks);
+    const bool tight = GENERATE (false, true);
+    CAPTURE (oversampling, truePeak, finePeaks, tight);
     const double sampleRate = 44100.0;
     const double ceiling = 0.89; // -1 dB
 
@@ -86,6 +87,7 @@ TEST_CASE ("LimiterChain never crosses the ceiling", "[engine]")
     chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
     auto settings = settingsFor (oversampling, truePeak > 0, std::max (truePeak, 4), ceiling);
     settings.finePeaks = finePeaks;
+    settings.tightTruePeak = tight;
     chain.setSettings (settings);
 
     std::mt19937 random (static_cast<unsigned> (oversampling * 31 + truePeak));
@@ -147,8 +149,9 @@ TEST_CASE ("LimiterChain holds the true-peak ceiling over a long random run", "[
         s.clipKnee = unit (random);
         s.clipOrder = 1 + static_cast<int> (random() % 2);
         s.finePeaks = unit (random) < 0.5;
+        s.tightTruePeak = unit (random) < 0.5;
         chain.setSettings (s);
-        CAPTURE (run, sampleRate, s.oversampling, s.truePeakFactor, s.ceiling, s.clipBalance, s.clipKnee, s.clipOrder, s.finePeaks);
+        CAPTURE (run, sampleRate, s.oversampling, s.truePeakFactor, s.ceiling, s.clipBalance, s.clipKnee, s.clipOrder, s.finePeaks, s.tightTruePeak);
 
         auto buffer = keel::test::makeTorture (2, static_cast<int> (sampleRate * 2), sampleRate, random);
         keel::test::appendSilence (buffer, 8000);

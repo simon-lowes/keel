@@ -36,7 +36,17 @@ public:
     /** The grid values of that interval (factor of them), as well as the peak. */
     float push (int channel, float sample, float* gridOut) noexcept;
 
+    /** As push(), with the grid values in double precision. */
+    float push (int channel, float sample, double* gridOut) noexcept;
+
+    /** The sample that ends the interval the last push() reported (x[m - D + 1]),
+        which is the next interval's first grid point. */
+    double nextGridStart (int channel) const noexcept;
+
 private:
+    template <typename Grid>
+    float pushImpl (int channel, float sample, Grid* gridOut) noexcept;
+
     int factor = 1, taps = 2;
     std::size_t windowLength = 3;           // taps + 1
     std::vector<double> coefficients;       // [phase][windowLength], matching History order

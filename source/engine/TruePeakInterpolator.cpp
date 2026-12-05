@@ -41,10 +41,27 @@ void TruePeakInterpolator::reset() noexcept
 
 float TruePeakInterpolator::push (int channel, float sample) noexcept
 {
-    return push (channel, sample, nullptr);
+    return pushImpl<float> (channel, sample, nullptr);
 }
 
 float TruePeakInterpolator::push (int channel, float sample, float* gridOut) noexcept
+{
+    return pushImpl (channel, sample, gridOut);
+}
+
+float TruePeakInterpolator::push (int channel, float sample, double* gridOut) noexcept
+{
+    return pushImpl (channel, sample, gridOut);
+}
+
+double TruePeakInterpolator::nextGridStart (int channel) const noexcept
+{
+    const auto c = static_cast<std::size_t> (channel);
+    return history[c][position[c] + static_cast<std::size_t> (taps / 2) + 1];
+}
+
+template <typename Grid>
+float TruePeakInterpolator::pushImpl (int channel, float sample, Grid* gridOut) noexcept
 {
     const auto c = static_cast<std::size_t> (channel);
     auto& h = history[c];
@@ -59,7 +76,7 @@ float TruePeakInterpolator::push (int channel, float sample, float* gridOut) noe
     const double atSample = x[static_cast<std::size_t> (taps / 2)];
     double peak = std::abs (atSample);
     if (gridOut != nullptr)
-        gridOut[0] = static_cast<float> (atSample);
+        gridOut[0] = static_cast<Grid> (atSample);
 
     for (int p = 1; p < factor; ++p)
     {
@@ -69,7 +86,7 @@ float TruePeakInterpolator::push (int channel, float sample, float* gridOut) noe
             sum += k[i] * x[i];
         peak = std::max (peak, std::abs (sum));
         if (gridOut != nullptr)
-            gridOut[p] = static_cast<float> (sum);
+            gridOut[p] = static_cast<Grid> (sum);
     }
 
     return static_cast<float> (peak);

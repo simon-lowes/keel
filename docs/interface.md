@@ -5,8 +5,8 @@
 - **Top bar:** what you hear (Output, Compare, Delta), the streaming preview
   (Off, −14 LUFS, −16 LUFS, Custom) and the exact latency in samples and
   milliseconds, as reported to the host.
-- **Main:** Input, Ceiling, True peak with its detection grid, Fine peaks,
-  oversampling, and the three macros.
+- **Main:** Input, Ceiling, True peak with its detection grid and Tight,
+  Fine peaks, oversampling, and the three macros.
 - **Meters:** ten seconds of gain-reduction history; momentary, short-term
   and integrated loudness, loudness range, true peak, current reduction and
   the input's short-term loudness. They always show the real master, whatever
@@ -54,7 +54,7 @@ interface) to the working directory.
 Original starting points, each with a one-line explanation shown beside the
 Style box: Clear (the defaults), Dense, Punch, Steady Bass, Forward and Wide.
 Choosing one sets the timing, low-end, detection, stereo and clipper controls
-and returns the macros to neutral; input, ceiling, true peak, fine peaks,
+and returns the macros to neutral; input, ceiling, true peak, tight, fine peaks,
 oversampling, dither and listening are left alone. The box reads "Custom" once anything
 differs. Sessions store parameter values, not styles; once v0.1 ships a style
 is never retuned, and new sounds arrive as new styles.
@@ -84,6 +84,19 @@ also reads the crest between its samples (a sinusoid fitted through the three
 samples around each maximum), so on steady high frequencies the gain no longer
 wobbles as the crest drifts against the sample grid. Measured in the report's
 "Fine peaks" section; no latency, the ceiling guarantee is unchanged.
+
+## Tight true peak (`source/engine/TruePeakStage.h`)
+
+Off by default, so earlier sessions sound the same; acts only with True peak
+on. The true-peak detector finds peaks on a grid of 4, 8 or 16 points per
+sample. By default the limiter aims low by the most a peak could hide between
+grid points (0.87, 0.21 or 0.05 dB), so most of that headroom goes unused.
+With Tight, a cubic through four neighbouring grid points bounds each grid
+interval's peak, with a proven error allowance (Bernstein's inequality on the
+reconstruction's fourth derivative): 0.22, 0.015 or 0.002 dB. On the torture
+material the true peak lands within 0.01 dB of the ceiling at the 8× grid
+(0.11–0.18 dB without it), with no overs on a 32× check in any mode. Same
+latency. Measured in the report's "Ceiling" and "Tight true peak" sections.
 
 ## Measurements
 

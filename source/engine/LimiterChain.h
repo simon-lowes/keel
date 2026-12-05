@@ -56,6 +56,10 @@ public:
         int oversampling = 1;         // 1, 2, 4, 8, 16 or 32
         bool truePeak = false;
         int truePeakFactor = 8;       // detector grid: 4, 8 or 16
+        // True peak only: bound each grid interval's peak instead of aiming the
+        // whole grid margin low (see TruePeakStage), so less headroom goes
+        // unused. Off by default: it's how Keel played before.
+        bool tightTruePeak = false;
 
         // Fast stage also catches the crest between its samples, so the gain on
         // steady high-frequency content doesn't wobble with the sample phase
@@ -133,6 +137,7 @@ private:
     static int detectorIndex (int factor) noexcept; // 1, 4, 8, 16 -> 0..3
     bool safetyActive (const Settings& s) const noexcept { return s.truePeak || s.oversampling > 1; }
     int safetyFactor (const Settings& s) const noexcept { return s.truePeak ? s.truePeakFactor : 1; }
+    static double safetyMarginFor (const Settings& s) noexcept;
     void applySettings (bool structural) noexcept;
 
     double sampleRate = 44100.0;

@@ -37,6 +37,27 @@ Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up
 | No oversampling, true peak 8×, fine peaks | −0.213 | 0 | −0.113 | 0 |
 | 4× oversampling, true peak 8×, fine peaks | −0.213 | 0 | −0.152 | 0 |
 | 16× oversampling, true peak 8×, fine peaks | −0.213 | 0 | −0.121 | 0 |
+| No oversampling, true peak 4×, tight | −0.221 | 0 | −0.082 | 0 |
+| No oversampling, true peak 8×, tight | −0.015 | 0 | −0.006 | 0 |
+| No oversampling, true peak 16×, tight | −0.002 | 0 | −0.001 | 0 |
+| 2× oversampling, true peak 4×, tight | −0.220 | 0 | −0.089 | 0 |
+| 2× oversampling, true peak 8×, tight | −0.014 | 0 | −0.007 | 0 |
+| 2× oversampling, true peak 16×, tight | −0.002 | 0 | −0.001 | 0 |
+| 4× oversampling, true peak 4×, tight | −0.220 | 0 | −0.097 | 0 |
+| 4× oversampling, true peak 8×, tight | −0.014 | 0 | −0.006 | 0 |
+| 4× oversampling, true peak 16×, tight | −0.002 | 0 | −0.001 | 0 |
+| 8× oversampling, true peak 4×, tight | −0.220 | 0 | −0.107 | 0 |
+| 8× oversampling, true peak 8×, tight | −0.014 | 0 | −0.006 | 0 |
+| 8× oversampling, true peak 16×, tight | −0.002 | 0 | −0.001 | 0 |
+| 16× oversampling, true peak 4×, tight | −0.220 | 0 | −0.096 | 0 |
+| 16× oversampling, true peak 8×, tight | −0.014 | 0 | −0.007 | 0 |
+| 16× oversampling, true peak 16×, tight | −0.002 | 0 | −0.001 | 0 |
+| 32× oversampling, true peak 4×, tight | −0.220 | 0 | −0.102 | 0 |
+| 32× oversampling, true peak 8×, tight | −0.014 | 0 | −0.007 | 0 |
+| 32× oversampling, true peak 16×, tight | −0.002 | 0 | −0.001 | 0 |
+| 4× oversampling, true peak 8×, 16-bit dither, tight | −0.016 | 0 | −0.009 | 0 |
+| 4× oversampling, true peak 8×, 24-bit dither, tight | −0.014 | 0 | −0.007 | 0 |
+| 4× oversampling, true peak 8×, fine peaks, tight | −0.014 | 0 | −0.007 | 0 |
 
 ## Latency and null
 
@@ -125,6 +146,24 @@ The fast stage reading the crest between its samples (off by default; see `sourc
 | Drum loop 8 dB over: crest factor | 10.31 dB | 10.32 dB |
 | Drum loop 8 dB over: envelope error | 2.09 dB | 2.09 dB |
 
+## Tight true peak
+
+The true-peak stage bounding each grid interval's peak with a cubic instead of aiming the whole grid margin low (off by default; the bound and its proof are in `source/engine/TruePeakStage.h`). The main stage aims where the bound allows, so less headroom goes unused (Ceiling table above: true peak within 0.01 dB of the ceiling on an 8× grid instead of 0.11–0.18 dB). Clear style otherwise (4× oversampling, true peak 8×), 48 kHz; same methods as above. The drum loop's true peak is measured on a 32× grid, relative to the ceiling.
+
+| Measure | Off (default) | On |
+|---|---|---|
+| THD+N, 40 Hz, 6 dB over | −149.4 dB | −149.1 dB |
+| THD+N, 80 Hz, 6 dB over | −149.4 dB | −149.5 dB |
+| THD+N, 160 Hz, 6 dB over | −150.3 dB | −150.6 dB |
+| THD+N, 1000 Hz, 6 dB over | −147.7 dB | −152.7 dB |
+| SMPTE IMD, 6 dB over | −91.5 dB | −91.4 dB |
+| Twin tone, difference products, 6 dB over | −103.3 dB | −102.9 dB |
+| Twin tone, all other, 6 dB over | −48.7 dB | −63.2 dB |
+| Drum loop 8 dB over: true peak | −0.187 dB | −0.008 dB |
+| Drum loop 8 dB over: loudness gained | 4.32 LU | 4.43 LU |
+| Drum loop 8 dB over: crest factor | 10.31 dB | 10.42 dB |
+| Drum loop 8 dB over: envelope error | 2.09 dB | 2.03 dB |
+
 ## Clipper aliasing
 
 A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA.
@@ -196,20 +235,23 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 
 | Mode | CPU (one core) |
 |---|---|
-| No oversampling, sample peak | 0.19 % |
-| No oversampling, true peak 8× | 1.92 % |
-| 2× oversampling, sample peak | 1.31 % |
-| 2× oversampling, true peak 8× | 3.11 % |
-| 4× oversampling, sample peak | 2.51 % |
-| 4× oversampling, true peak 8× | 3.79 % |
-| 8× oversampling, sample peak | 3.92 % |
-| 8× oversampling, true peak 8× | 6.06 % |
-| 16× oversampling, sample peak | 7.38 % |
-| 16× oversampling, true peak 8× | 8.48 % |
-| 32× oversampling, sample peak | 11.58 % |
-| 32× oversampling, true peak 8× | 12.89 % |
-| 4× oversampling, true peak 8×, Forward style (clipper on) | 4.19 % |
-| 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.48 % |
-| 4× oversampling, true peak 8×, fine peaks | 4.31 % |
+| No oversampling, sample peak | 0.22 % |
+| No oversampling, true peak 8× | 2.04 % |
+| 2× oversampling, sample peak | 1.43 % |
+| 2× oversampling, true peak 8× | 3.12 % |
+| 4× oversampling, sample peak | 2.44 % |
+| 4× oversampling, true peak 8× | 4.10 % |
+| 8× oversampling, sample peak | 4.29 % |
+| 8× oversampling, true peak 8× | 6.10 % |
+| 16× oversampling, sample peak | 8.12 % |
+| 16× oversampling, true peak 8× | 9.92 % |
+| 32× oversampling, sample peak | 15.12 % |
+| 32× oversampling, true peak 8× | 16.56 % |
+| 4× oversampling, true peak 8×, Forward style (clipper on) | 4.65 % |
+| 4× oversampling, true peak 8×, Dense style (slow stage on) | 4.81 % |
+| 4× oversampling, true peak 8×, fine peaks | 4.42 % |
+| 4× oversampling, true peak 8×, tight | 4.47 % |
+| 4× oversampling, true peak 16×, tight | 6.62 % |
+| 4× oversampling, true peak 16× | 5.67 % |
 
 Result: all checks passed.

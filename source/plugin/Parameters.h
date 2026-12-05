@@ -40,6 +40,9 @@ namespace keel::ids
     // Fine peak detection in the fast stage.
     inline constexpr const char* finePeaks = "finePeaks";
 
+    // True peak bounded per grid interval, so less headroom goes unused (TruePeakStage).
+    inline constexpr const char* tightTruePeak = "tightTruePeak";
+
     // Delivery check: meters the master against a published spec. Never changes the audio.
     inline constexpr const char* deliveryCheck = "deliveryCheck";
 } // namespace keel::ids
