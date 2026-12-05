@@ -1,3 +1,4 @@
+#include "DeliverySpec.h"
 #include "Parameters.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -518,4 +519,21 @@ TEST_CASE ("Delivery check is saved with the session", "[plugin][delivery][state
     keel::KeelProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     CHECK (value (restored, keel::ids::deliveryCheck) == 1.0f);
+}
+
+TEST_CASE ("Delivery check lists every spec in order, TR-B32 appended last", "[plugin][delivery][state]")
+{
+    keel::KeelProcessor processor;
+    auto* choice = dynamic_cast<juce::AudioParameterChoice*> (processor.parameters.getParameter (keel::ids::deliveryCheck));
+    REQUIRE (choice != nullptr);
+    REQUIRE (choice->choices.size() == static_cast<int> (keel::delivery::specs.size()) + 1);
+    CHECK (choice->choices[4] == "Spotify");
+    CHECK (choice->choices[5] == "ARIB TR-B32");
+
+    set (processor, keel::ids::deliveryCheck, 5.0f);
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    keel::KeelProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (value (restored, keel::ids::deliveryCheck) == 5.0f);
 }

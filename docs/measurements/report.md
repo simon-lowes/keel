@@ -196,11 +196,11 @@ Test signals from the EBU's published cases, generated here at 48 kHz, stereo.
 
 The meter-only Delivery Check (`source/engine/DeliverySpec.h`; off by default, never changes the audio) applied to the drum loop above, metered with Keel's own BS.1770 meter. *Streaming master*: 8 dB into Clear, ceiling −1 dB, and the same into a −2 dB ceiling. *Broadcast master*: Clear with a −2 dB ceiling, the loop's level set so the input reads −24 LUFS. A spec passes when integrated loudness is inside its window and true peak is at or under its limit, both as displayed (0.1 dB). Spotify reports loudness (it normalises) and only checks true peak.
 
-| Master | Integrated | True peak | EBU R 128 | ATSC A/85 | A/85 streaming | Spotify |
-|---|---|---|---|---|---|---|
-| Streaming master | −12.0 LUFS | −1.2 dBTP | **fail**, 11.0 LU loud | **fail**, 12.0 LU loud, TP 0.8 dB over | **fail**, 13.0 LU loud, TP 0.8 dB over | **fail**, TP 0.8 dB over |
-| Streaming master, ceiling −2 dB | −13.0 LUFS | −2.2 dBTP | **fail**, 10.0 LU loud | **fail**, 11.0 LU loud | **fail**, 12.0 LU loud | pass |
-| Broadcast master | −24.0 LUFS | −8.0 dBTP | pass | pass | pass | pass |
+| Master | Integrated | True peak | EBU R 128 | ATSC A/85 | A/85 streaming | Spotify | ARIB TR-B32 |
+|---|---|---|---|---|---|---|---|
+| Streaming master | −12.0 LUFS | −1.2 dBTP | **fail**, 11.0 LU loud | **fail**, 12.0 LU loud, TP 0.8 dB over | **fail**, 13.0 LU loud, TP 0.8 dB over | **fail**, TP 0.8 dB over | **fail**, 12.0 LU loud |
+| Streaming master, ceiling −2 dB | −13.0 LUFS | −2.2 dBTP | **fail**, 10.0 LU loud | **fail**, 11.0 LU loud | **fail**, 12.0 LU loud | pass | **fail**, 11.0 LU loud |
+| Broadcast master | −24.0 LUFS | −8.0 dBTP | pass | pass | pass | pass | pass |
 
 ## Dither
 

@@ -26,6 +26,10 @@ namespace keel
     - Spotify: normalises to -14 LUFS (louder masters are turned down, so
       loudness is reported, never failed); recommends below -1 dBTP, or
       -2 dBTP for masters louder than -14 LUFS.
+    - ARIB TR-B32 (Japan): target -24 LKFS, ±1 LKFS, true peak not above
+      -1 dBTP, as ITU-R Report BS.2434-0 (10/2018, Tables 1 and 2 and
+      section 4.2) states them. ARIB's own body text (sections 2.1.4, 2.1.5,
+      2.2.4) has not been read: its public sample shows headings only.
 
     Comparisons use values rounded to 0.1 dB, as the meters display them: a
     master limited to -1 dBTP reads -1.0 and complies with a -1 dBTP limit.
@@ -46,11 +50,12 @@ namespace delivery
     inline constexpr double inf = std::numeric_limits<double>::infinity();
 
     /** In the order of the plug-in's "Delivery Check" choice, after "Off". */
-    inline constexpr std::array<DeliverySpec, 4> specs { {
+    inline constexpr std::array<DeliverySpec, 5> specs { {
         { "EBU R 128", -24.0, -22.0, -1.0, -1.0, inf, -23.0, true },
         { "ATSC A/85", -26.0, -22.0, -2.0, -2.0, inf, -24.0, true },
         { "A/85 streaming", -27.0, -23.0, -2.0, -2.0, inf, -25.0, true },
         { "Spotify", -inf, inf, -1.0, -2.0, -14.0, -14.0, false },
+        { "ARIB TR-B32", -25.0, -23.0, -1.0, -1.0, inf, -24.0, true }, // appended: saved choices keep their index
     } };
 
     enum class Loudness

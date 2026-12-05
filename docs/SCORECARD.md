@@ -10,7 +10,7 @@ figure, the cell says so: Keel publishing it at all is the point.
 
 A change is merged only if every figure here improves or holds.
 
-Last updated: 2026-12-05 (Tight true peak).
+Last updated: 2026-12-05 (ARIB TR-B32 in the Delivery Check).
 
 ## Measured quality
 
@@ -60,7 +60,7 @@ ceiling −1 dB).
 | Styles | 6, each with a one-line explanation | Pro-L 2: 4 ([manual](https://www.fabfilter.com/help/pro-l)) | held | Keel ahead |
 | Level-matched compare and delta | yes (BS.1770) | Pro-L 2: Unity Gain, Audition Limiting; Uni-L: Gain Match, Delta ([Mixdown](https://mixdownmag.com.au/reviews/review-tone-projects-uni-l-master-limiter/)) | held | held |
 | Streaming normalisation preview | −14, −16, custom | none found | held | Keel ahead |
-| Loudness standards | streaming preview (−14, −16, custom) and a Delivery Check against EBU R 128-2023 (−23 LUFS ±1 LU, −1 dBTP; [R 128 v5.0](https://tech-qual.ebu.ch/files/live/sites/tech/files/shared/r/r128v5_0.pdf)), ATSC A/85:2026 (−24 LKFS ±2, −2 dBTP), A/85:2026 streaming (−27 to −23 LKFS, −2 dBTP; [A/85:2026](https://www.atsc.org/wp-content/uploads/2026/07/A85-2026-07.pdf)) and Spotify (−1 dBTP, −2 above −14 LUFS); one-line verdict with the miss in LU and dB | Pro-L 2: EBU R128, ATSC A/85, TR-B32, custom ([manual](https://www.fabfilter.com/help/pro-l)) | + TR-B32 once its figures are confirmed from the ARIB text | **held**: Keel adds A/85's new 2026 streaming range and a pass/fail verdict; TR-B32 still missing |
+| Loudness standards | streaming preview (−14, −16, custom) and a Delivery Check against EBU R 128-2023 (−23 LUFS ±1 LU, −1 dBTP; [R 128 v5.0](https://tech-qual.ebu.ch/files/live/sites/tech/files/shared/r/r128v5_0.pdf)), ATSC A/85:2026 (−24 LKFS ±2, −2 dBTP), A/85:2026 streaming (−27 to −23 LKFS, −2 dBTP; [A/85:2026](https://www.atsc.org/wp-content/uploads/2026/07/A85-2026-07.pdf)), Spotify (−1 dBTP, −2 above −14 LUFS) and **ARIB TR-B32** (−24 LKFS ±1, −1 dBTP, as [ITU-R BS.2434-0](https://www.itu.int/dms_pub/itu-r/opb/rep/R-REP-BS.2434-2018-PDF-E.pdf) Tables 1–2 and §4.2 report them; new); one-line verdict with the miss in LU and dB | Pro-L 2: EBU R128, ATSC A/85, TR-B32, custom ([manual](https://www.fabfilter.com/help/pro-l)) | every standard Pro-L 2 lists | **held**: every broadcast standard Pro-L 2 lists, plus A/85's 2026 streaming range, Spotify and a pass/fail verdict; a custom delivery target is still missing |
 | Dither | TPDF, 16/20/24-bit; flat, Gentle (first order) or Hearing (9th order, fitted to the threshold of hearing per sample rate) | Pro-L 2: three noise shapes ([manual](https://www.fabfilter.com/help/pro-l)) | 2–3 shapes | **held**: three choices, each measured in the report |
 | DC offset filter | no (PLAN lists it as optional) | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)) | optional | open |
 | Published measurements | full report in CI | none found | held | Keel ahead |
@@ -71,9 +71,10 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 ## Candidates, in order (value for effort)
 
-1. TR-B32 (Japan) in the Delivery Check: ARIB's public pages give only the
-   headings (2.1.4 target, 2.1.5 tolerance, 2.2.4 peak), not the figures;
-   add it once the full text is read. Not filled from memory.
+1. Confirm TR-B32's figures against ARIB's own text (v1.7, September 2026):
+   Keel takes them from ITU-R BS.2434-0 (2018), since ARIB's public sample
+   shows only the headings (2.1.4 target, 2.1.5 tolerance, 2.2.4 peak).
+   Needs the purchased document (Simon).
 2. Twin-tone residual (−70.7 dB with Fine peaks → ≤ −80 dB). The rest is the
    signal's own true peak varying at 19 Hz; a 60 ms hold removes it
    (−106.9 dB). Candidate: a new style with Fine peaks on and a hold or
@@ -91,6 +92,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 | Date | Change | Before → after |
 |---|---|---|
+| 2026-12-05 | ARIB TR-B32 appended to the Delivery Check (meter-only; saved choices keep their index, tested) | loudness-standards row: TR-B32 gap closed (every Pro-L 2 broadcast standard now covered; custom target still open); broadcast master (−24.0 LUFS, −8.0 dBTP) passes TR-B32; every audio figure byte-identical (report diff is the new column, plus CPU timing not committed) |
 | 2026-12-05 | Tight true peak (new "Tight True Peak" switch, off by default): the true-peak stage bounds each grid interval with a cubic and Bernstein's inequality instead of aiming the grid's worst-case margin low; the main stage aims where the bound allows | true-peak headroom wasted at 8× 0.113–0.152 → 0.006–0.007 dB with Tight (row open → met); 0 sample or true-peak overs in all 21 Tight modes on the 32× check; same latency; every existing report figure byte-identical (diff is new rows and CPU only); default CPU same-machine A/B 4.07–4.09 % main vs 4.09–4.12 % branch (noise); Tight +10 % at 8× |
 | 2026-12-05 | 32× oversampling (new choice appended to Oversampling; a fifth half-band stage, 27 taps) and exact pieces for the order-2 clipper at 32× | maximum oversampling 16× → 32× (feature row open → held); clipper aliasing at 32×, 6 dB over, hard knee −150.1 dB (16×: −126.5); 32× nulls at −138.5 dBFS with the same latency as 16×; 0 sample or true-peak overs at 32×; every existing figure byte-identical in the report (factors up to 16 bit-identical, tested); default CPU same-machine A/B 3.90–4.03 % main vs 3.89–3.98 % branch (noise); CI runner default 3.28 % (3.36 % before), 32× + true peak 12.89 % |
 | 2026-12-04 | Hearing noise shape for dither (new "Noise Shape" choice; Gentle stays the default) | 468-weighted floor vs flat at 44.1 kHz −0.6 → −4.6 dB (48 kHz −1.3 → −5.5, 96 kHz −6.9 → −11.8) with Hearing chosen; dither feature row open → held; every existing figure identical (engine audio path unchanged unless Hearing is picked; report diff is the new table only, CPU noise not committed) |
