@@ -14,7 +14,7 @@
   −1 dBTP.
 - **Delivery check** (under the meters; No check by default): compares
   integrated loudness and true peak with EBU R 128, ATSC A/85, A/85's
-  streaming range or Spotify and says in one line whether the master
+  streaming range, Spotify or ARIB TR-B32 and says in one line whether the master
   complies and by how much it misses. Its verdict replaces the −1 dBTP
   warning, since the spec sets the limit. Meter-only: the audio is
   bit-identical whichever is chosen (tested). Figures and sources in

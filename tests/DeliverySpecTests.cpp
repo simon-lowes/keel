@@ -72,6 +72,51 @@ TEST_CASE ("Delivery specs carry the published figures", "[engine][delivery]")
     CHECK (spotify.truePeakLimitDb == -1.0);
     CHECK (spotify.louderLimitDb == -2.0);
     CHECK (spotify.louderAboveLufs == -14.0);
+
+    const auto& trb32 = spec ("ARIB TR-B32");
+    CHECK (trb32.checksLoudness);
+    CHECK (trb32.referenceLufs == -24.0);
+    CHECK (trb32.lowestLufs == -25.0);
+    CHECK (trb32.highestLufs == -23.0);
+    CHECK (trb32.truePeakLimitDb == -1.0);
+    CHECK (trb32.louderLimitDb == -1.0);
+}
+
+TEST_CASE ("Delivery specs keep their order: saved Delivery Check choices index into it", "[engine][delivery]")
+{
+    REQUIRE (keel::delivery::specs.size() == 5);
+    CHECK (std::string_view (keel::delivery::specs[0].name) == "EBU R 128");
+    CHECK (std::string_view (keel::delivery::specs[1].name) == "ATSC A/85");
+    CHECK (std::string_view (keel::delivery::specs[2].name) == "A/85 streaming");
+    CHECK (std::string_view (keel::delivery::specs[3].name) == "Spotify");
+    CHECK (std::string_view (keel::delivery::specs[4].name) == "ARIB TR-B32");
+}
+
+TEST_CASE ("Delivery check: TR-B32 sits between R 128 and A/85", "[engine][delivery]")
+{
+    const auto& trb32 = spec ("ARIB TR-B32");
+
+    // A/85's target, R 128's peak limit.
+    CHECK (check (trb32, -24.0, -1.0).complies());
+    CHECK (check (trb32, -24.0, -1.5).complies());
+    CHECK_FALSE (check (spec ("ATSC A/85"), -24.0, -1.5).complies());
+    CHECK_FALSE (check (trb32, -24.0, -0.9).truePeakOk);
+
+    // ±1 LKFS, edges inclusive as displayed: tighter than A/85's ±2.
+    CHECK (check (trb32, -23.04, -3.0).loudness == Loudness::within);
+    CHECK (check (trb32, -22.94, -3.0).loudness == Loudness::tooLoud);
+    CHECK (check (trb32, -25.04, -3.0).loudness == Loudness::within);
+    CHECK (check (trb32, -25.06, -3.0).loudness == Loudness::tooQuiet);
+    CHECK (check (spec ("ATSC A/85"), -22.5, -3.0).loudness == Loudness::within);
+    CHECK (check (trb32, -22.5, -3.0).loudness == Loudness::tooLoud);
+
+    // R 128's -23 LUFS is TR-B32's upper edge; -22.5 passes R 128 only.
+    CHECK (check (trb32, -23.0, -3.0).complies());
+    CHECK (check (spec ("EBU R 128"), -22.5, -3.0).complies());
+
+    const auto v = check (trb32, -26.0, -2.0);
+    CHECK (v.loudness == Loudness::tooQuiet);
+    CHECK_THAT (v.offsetLu, WithinAbs (-2.0, 1.0e-12));
 }
 
 TEST_CASE ("Delivery check: loudness window and true-peak limit", "[engine][delivery]")
@@ -151,6 +196,7 @@ TEST_CASE ("Delivery check on metered EBU Tech 3341 signals", "[engine][delivery
     CHECK (check (spec ("EBU R 128"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
     CHECK (check (spec ("ATSC A/85"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
     CHECK (check (spec ("A/85 streaming"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
+    CHECK (check (spec ("ARIB TR-B32"), meter.getIntegrated(), meter.getTruePeakDb()).complies());
 
     // Case 2: -33 dBFS is too quiet for every broadcast spec.
     meter = metered (-33.0, 20.0);

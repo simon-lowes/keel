@@ -813,6 +813,7 @@ namespace
             scale (input, std::pow (10.0, (-24.0 - keel::test::integratedLufs (dry, sampleRate)) / 20.0));
             const auto passes = row ("Broadcast master", processAligned (s, input, sampleRate));
             check (passes[0] && passes[1] && passes[2], "broadcast master meets EBU R 128 and both ATSC A/85 checks");
+            check (passes[4], "broadcast master meets ARIB TR-B32");
         }
         out << "\n";
     }
