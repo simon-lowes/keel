@@ -38,9 +38,15 @@ void ListenStage::prepare (double newSampleRate, int numChannels, int maxBlockSi
     dryPointers.resize (static_cast<std::size_t> (channelCount));
     for (std::size_t ch = 0; ch < dry.size(); ++ch)
         dryPointers[ch] = dry[ch].data();
+    reference = dry;
+    referencePointers.resize (static_cast<std::size_t> (channelCount));
+    for (std::size_t ch = 0; ch < reference.size(); ++ch)
+        referencePointers[ch] = reference[ch].data();
+    referenceDc.prepare (sampleRate, channelCount);
 
     inputMeter.prepare (sampleRate, channelCount);
     outputMeter.prepare (sampleRate, channelCount);
+    distortionMeter.prepare (sampleRate, channelCount);
 
     fadeCoefficient = 1.0 - std::exp (-1.0 / (fadeSeconds * sampleRate));
     levelCoefficient = 1.0 / (levelSeconds * sampleRate); // per sample; scaled per block below
@@ -54,6 +60,10 @@ void ListenStage::reset() noexcept
     writePos = 0;
     inputMeter.reset();
     outputMeter.reset();
+    distortionMeter.reset();
+    referenceDc.reset();
+    lastDelay = -1;
+    lastDcFilter = false;
     matchDb = previewDb = 0.0;
     wetGain = 1.0;
     dryGain = 0.0;
@@ -63,6 +73,7 @@ void ListenStage::resetIntegrated() noexcept
 {
     inputMeter.resetIntegrated();
     outputMeter.resetIntegrated();
+    distortionMeter.resetOverall();
 }
 
 void ListenStage::captureDry (const float* const* input, int numChannels, int numSamples) noexcept
@@ -123,6 +134,32 @@ void ListenStage::render (float* const* wet, int numChannels, int numSamples, in
 
     inputMeter.process (dryPointers.data(), channelCount, n);
     outputMeter.process (wet, channels, n);
+
+    // Input and output stop lining up while a latency change works through.
+    if (delay != lastDelay)
+    {
+        distortionMeter.pause (std::max (delay, lastDelay));
+        lastDelay = delay;
+    }
+
+    // The DC filter's own work isn't distortion: the reference gets the same filter.
+    // Switched, the chain's copy acts `delay` samples ahead of this one; give both a
+    // second to settle together.
+    if (settings.dcFilter != lastDcFilter)
+    {
+        distortionMeter.pause (delay + static_cast<int> (sampleRate));
+        lastDcFilter = settings.dcFilter;
+    }
+    referenceDc.setEnabled (settings.dcFilter);
+    const float* const* measuredInput = dryPointers.data();
+    if (referenceDc.isActive())
+    {
+        for (int ch = 0; ch < channelCount; ++ch)
+            std::copy_n (dry[static_cast<std::size_t> (ch)].data(), n, reference[static_cast<std::size_t> (ch)].data());
+        referenceDc.process (referencePointers.data(), channelCount, n);
+        measuredInput = referencePointers.data();
+    }
+    distortionMeter.process (measuredInput, wet, channels, n);
 
     // Loudness match and preview gain, smoothed over the meters' steps.
     const double blockCoefficient = std::min (1.0, levelCoefficient * n);

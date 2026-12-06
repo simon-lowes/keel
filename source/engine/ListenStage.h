@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DcFilter.h"
+#include "DistortionMeter.h"
 #include "LoudnessMeter.h"
 
 #include <vector>
@@ -23,7 +25,11 @@ namespace keel
 
     Switches fade over about 10 ms, so they never click. The stage also meters the
     aligned input and the output (before any listening gain), so the output meter
-    always shows the real master.
+    always shows the real master, and reads the master's distortion against the
+    aligned input (DistortionMeter). With the DC filter on, that input goes
+    through its own copy of the filter first, so the reading leaves out what the
+    filter does on purpose (the reading pauses for a second after it's switched,
+    while the two copies settle together).
 
     Call captureDry() with the unprocessed input, process the block, then render()
     with the processed block. Real-time safe: prepare() allocates; nothing else does.
@@ -45,12 +51,13 @@ public:
         double previewTargetLufs = -14.0;
         double peakLimitDb = -1.0;
         double inputGain = 1.0; // linear, for Delta
+        bool dcFilter = false;  // the chain's DC filter is on (for the distortion reading only)
     };
 
     void prepare (double sampleRate, int numChannels, int maxBlockSize, int maxDelaySamples);
     void reset() noexcept;
 
-    /** Clears integrated loudness, range and peaks on both meters. */
+    /** Clears integrated loudness, range and peaks on both meters, and the overall distortion reading. */
     void resetIntegrated() noexcept;
 
     void captureDry (const float* const* input, int numChannels, int numSamples) noexcept;
@@ -60,6 +67,7 @@ public:
 
     const LoudnessMeter& getInputMeter() const noexcept { return inputMeter; }
     const LoudnessMeter& getOutputMeter() const noexcept { return outputMeter; }
+    const DistortionMeter& getDistortionMeter() const noexcept { return distortionMeter; }
 
     /** Gain Compare puts on the input (dB, smoothed). */
     double getMatchGainDb() const noexcept { return matchDb; }
@@ -75,10 +83,14 @@ private:
     int channelCount = 1, maxBlock = 512, maxDelay = 0;
     int ringSize = 1, writePos = 0;
 
-    std::vector<std::vector<float>> ring, dry;
-    std::vector<float*> dryPointers;
+    std::vector<std::vector<float>> ring, dry, reference;
+    std::vector<float*> dryPointers, referencePointers;
 
     LoudnessMeter inputMeter, outputMeter;
+    DistortionMeter distortionMeter;
+    DcFilter referenceDc;
+    int lastDelay = -1;
+    bool lastDcFilter = false;
 
     double matchDb = 0.0, previewDb = 0.0;
     double wetGain = 1.0, dryGain = 0.0; // current, faded towards the targets

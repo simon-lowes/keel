@@ -70,6 +70,7 @@ namespace keel
         juce::String latencyText() const { return latency.getText(); }
         juce::TextButton& listenButton (int mode) noexcept { return listenButtons[static_cast<std::size_t> (mode)]; }
         GainReductionHistory& history() noexcept { return grHistory; }
+        juce::Component& costReadouts() noexcept { return costHover; }
         juce::ComboBox& styleBox() noexcept { return style; }
         juce::String styleText() const { return styleExplanation.getText(); }
 
@@ -111,6 +112,9 @@ namespace keel
         juce::TextButton advancedButton { "Advanced" }, resetButton { "Reset" };
         juce::Label latency, listenStatus, warning, help;
         GainReductionHistory grHistory;
+        juce::Component costHover; // transparent: carries the readouts' help text
+
+        static constexpr int readoutRows = 5, readoutRowHeight = 19;
 
         juce::Rectangle<int> meterArea, readoutArea, advancedArea;
         std::array<juce::Rectangle<int>, 4> groupAreas;

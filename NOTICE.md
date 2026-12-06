@@ -16,6 +16,9 @@ Algorithms implemented from public literature (no code copied):
   No More than Three Comparisons per Element", 2006.
 - Kaiser window and its beta formula: J. F. Kaiser, "Nonrecursive Digital
   Filter Design Using the I0-sinh Window Function", 1974.
+- Butterworth low-pass sections (the distortion readout's band limit): the
+  bilinear transform with a pre-warped corner, as in R. Bristow-Johnson's
+  "Audio EQ Cookbook"; Butterworth pole angles from any filter text.
 - Half-band FIR oversampling: standard multirate practice (e.g. Crochiere and
   Rabiner, "Multirate Digital Signal Processing", 1983).
 - True-peak margin: the fall-off bound for band-limited signals (R. P. Boas,

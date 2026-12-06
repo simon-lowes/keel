@@ -12,6 +12,18 @@
   the input's short-term loudness. They always show the real master, whatever
   is being listened to. A warning appears when the true peak is above
   −1 dBTP.
+- **What limiting costs** (beside the meters): *Gained* is short-term loudness
+  out minus in, in LU. *Distortion* is what a fixed gain can't explain: each
+  100 ms the lined-up input is fitted to the output with its best single gain,
+  and the rest (gain moving within the 100 ms, clipping, the true-peak stage,
+  dither) is read against the fitted part, over the last 400 ms; *Overall* is
+  the same since Reset. Both signals are band-limited alike first (to 0.35 of
+  the sample rate), so the oversampling filters' work near Nyquist isn't
+  counted; with DC filter on, the input gets the same filter, so its intended
+  change isn't either. Silence (below −70 dBFS) gives no reading (“--”).
+  Meter-only. Definition and tests: `source/engine/DistortionMeter.h`,
+  `tests/DistortionMeterTests.cpp`; measured per style in the report's
+  *Distortion readout* section.
 - **Delivery check** (under the meters; No check by default): compares
   integrated loudness and true peak with EBU R 128, ATSC A/85, A/85's
   streaming range, Spotify or ARIB TR-B32 and says in one line whether the master

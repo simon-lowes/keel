@@ -270,6 +270,7 @@ ListenStage::Settings KeelProcessor::readListenSettings (float inputGainNow) con
     s.preview = preview != 0;
     s.previewTargetLufs = preview == 3 ? static_cast<double> (previewTargetParam->load()) : previewTargets[preview];
     s.inputGain = inputGainNow;
+    s.dcFilter = dcFilterParam->load() > 0.5f;
     return s;
 }
 
@@ -379,6 +380,13 @@ void KeelProcessor::publishMeters (float gainReduction) noexcept
     meters.inputShortTerm = toDisplay (listen.getInputMeter().getShortTerm(), floor);
     meters.matchGain = static_cast<float> (listen.getMatchGainDb());
     meters.previewGain = static_cast<float> (listen.getPreviewGainDb());
+    const auto& distortion = listen.getDistortionMeter();
+    auto reading = [] (bool measured, double db)
+    {
+        return measured ? static_cast<float> (std::clamp (db, -150.0, 50.0)) : std::numeric_limits<float>::quiet_NaN();
+    };
+    meters.distortion = reading (distortion.hasRecentReading(), distortion.getRecentDb());
+    meters.distortionOverall = reading (distortion.hasOverallReading(), distortion.getOverallDb());
     meters.gainReduction = gainReduction;
 
     float previous = meters.gainReductionPeak.load();
