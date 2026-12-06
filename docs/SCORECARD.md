@@ -10,7 +10,7 @@ figure, the cell says so: Keel publishing it at all is the point.
 
 A change is merged only if every figure here improves or holds.
 
-Last updated: 2026-12-06 (custom delivery target; research refresh).
+Last updated: 2026-12-06 (Gained and Distortion readouts).
 
 ## Measured quality
 
@@ -46,6 +46,8 @@ ceiling −1 dB).
 | Delivery check on harness masters (`report.md`, Delivery check) | broadcast master (−24.0 LUFS, −8.0 dBTP) passes R 128, A/85 and A/85 streaming; loud master at a −2 dB ceiling reads −2.2 dBTP and passes Spotify's −2 dBTP rule; audio bit-identical with the check on (plug-in test) | not published | pass where the master is made for the spec; never changes the audio | held |
 | DC filter (new option, off by default; Clear, 48 kHz, whole chain; `report.md`, DC filter) | offset left from −20 dBFS: **−180 dBFS** (a double zero at DC); response −0.017 dB / 20.7° at 20 Hz, −0.001 dB / 10.2° at 40 Hz, 0.000 dB at 1 kHz; −3.0 dB at 5 Hz; settles to −60 dB in 295 ms; no latency; drum loop on a −20 dBFS offset, 8 dB over: negative peak −2.08 → −1.08 dB, loudness gained 4.06 → 4.40 LU, envelope error against what the limiter receives 2.22 → 2.04 dB; without an offset: loudness 4.32 → 4.40 LU, envelope error against what the limiter receives 2.09 → 2.04 dB (against the raw input 2.22 → 5.11 and 2.09 → 2.61 dB: that figure counts the filter's own change, the offset gone and the loop's lowest bass turned in phase, as error); THD+N 40 Hz −149.4 → −148.2 dB, 1 kHz −147.7 → −152.2 dB | Pro-L 2 and Elephant: optional DC filter, no figures ([Pro-L 2 manual](https://www.fabfilter.com/help/pro-l); [Elephant user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | offset below −120 dBFS; ≤ 0.02 dB from 20 Hz up; no latency | **met** |
 | Delivery Check, Custom (harness; `report.md`, Delivery check) | example spec −12 LUFS ±0.5 LU, −1 dBTP: streaming master (−12.0 LUFS, −1.2 dBTP) passes; the same at a −2 dB ceiling (−13.0 LUFS) fails, 1.0 LU quiet; broadcast master fails, 12.0 LU quiet; set to R 128's figures it agrees with R 128 at every point of a 0.05 dB grid over −26 to −20 LUFS and −2 to 0 dBTP (test); audio bit-identical with Custom chosen (plug-in test) | Pro-L 2: custom target only, no figures ([manual](https://www.fabfilter.com/help/pro-l/using/loudnessmetering)) | verdicts match the spec as displayed; never changes the audio | **met** |
+| Distortion readout (`report.md`, Distortion readout; meter-only) | agrees with THD+N on a steady 1 kHz tone to 0.0 dB (Forward 6 / 12 dB over: −40.1 / −12.5 dB both; tests: tanh-saturated tones within 0.01 dB, 10 Hz gain modulation and added noise at their analytic levels); drum loop 8 dB over: Clear −19.4, Dense −18.8, Punch −25.9, Steady Bass −22.9, Forward −20.1, Wide −20.5 dB; nothing limited: −∞ without oversampling, −95.0 dB at 4× (the oversampling filters' own in-band error on a broadband loop) | Softube Limit Pro: "distortion metering", method and figures unpublished ([Rekkerd](https://rekkerd.org/softube-launches-limit-pro-and-limit-go-limiter-effect-plugins/)) | agrees with THD+N within 0.5 dB where both read above −120 dB; < −120 dB with nothing limited and no oversampling | **met** |
+| CPU, distortion readout (plug-in meter, runs beside any mode) | 0.15 % alone, local run (default chain 4.09 % in the same run: +3.7 %) | not published | ≤ +5 % over the default chain | baseline |
 | Objective perceptual score (ViSQOL, Apache-2.0) | not yet measured | not published | add to harness | open |
 
 ## Features
@@ -67,7 +69,7 @@ ceiling −1 dB).
 | Dither | TPDF, 16/20/24-bit; flat, Gentle (first order) or Hearing (9th order, fitted to the threshold of hearing per sample rate) | Pro-L 2: three noise shapes ([manual](https://www.fabfilter.com/help/pro-l)) | 2–3 shapes | **held**: three choices, each measured in the report |
 | DC offset filter | **yes** (new "DC Filter" switch, off by default: 2nd-order Butterworth high-pass at 5 Hz before everything else, no latency, fades on switching off) | Pro-L 2: optional ([manual](https://www.fabfilter.com/help/pro-l)); Elephant: DC filter first in its chain ([user guide](https://www.voxengo.com/files/userguides/VoxengoElephant_en.pdf)) | optional | **held**, with published response figures |
 | Separate low-frequency behaviour | low-end hold (a bass cycle at least), low-band stereo link, 3-region detection weights | CEDAR APEX: Temporal LF/HF timing ([CEDAR](https://cedaraudio.com/plugins/apex)); Limit Pro: low-frequency protection mode ([Rekkerd](https://rekkerd.org/softube-launches-limit-pro-and-limit-go-limiter-effect-plugins/)); Uni-L: per-band adaptive lookahead ([Tape Op](https://tapeop.com/reviews/gear/174/tone-projects-uni-l-master-limiter-plug-in)) | held | held (Keel's is measured: THD+N at 40 Hz row) |
-| Distortion / loudness-cost metering | none (Delta lets you hear what's taken away; gain reduction history) | Softube Limit Pro: distortion metering and a "loudness loss" readout ([Rekkerd](https://rekkerd.org/softube-launches-limit-pro-and-limit-go-limiter-effect-plugins/)) | a measured readout | **open** (new row) |
+| Distortion / loudness-cost metering | **Gained** (short-term loudness out minus in, LU) and **Distortion** (what a fixed gain can't explain, against the lined-up input, band-limited to 0.35 of the rate; last 400 ms and since Reset); definition in `source/engine/DistortionMeter.h`, checked against THD+N in the report; meter-only | Softube Limit Pro: distortion metering and a "loudness loss" readout, no definition published ([Rekkerd](https://rekkerd.org/softube-launches-limit-pro-and-limit-go-limiter-effect-plugins/)) | a measured readout | **held**: Keel publishes what its readout measures and tests it |
 | Published measurements | full report in CI | none found (Limit Pro, LimitOne, APEX publish none either) | held | Keel ahead |
 | Price | undecided (research: $79–149) | Pro-L 2 $199; Uni-L $199 direct ([Tape Op](https://tapeop.com/reviews/gear/174/tone-projects-uni-l-master-limiter-plug-in)) | below $199 | Simon |
 
@@ -88,12 +90,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
    Existing styles are never retuned.
 3. ViSQOL in the harness.
 4. External side-chain.
-5. Distortion and loudness-cost readout (new row from the 2026-12-06
-   refresh): a meter of what the limiter costs, for example level of the
-   Delta signal against the output and loudness gained per dB of gain
-   reduction, defined from our own measures (QualityMeasures.h), not Limit
-   Pro's.
-6. Exact pieces for the clipper at 8× and 16× as an option: the 16× column
+5. Exact pieces for the clipper at 8× and 16× as an option: the 16× column
    (−126 dB with a medium or soft knee, worse than order 1) is limited by the
    same subtraction rounding that 32× now avoids; exact pieces should reach
    about −150 dB. Off by default, since it changes output at the −126 dB level.
@@ -102,6 +99,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 | Date | Change | Before → after |
 |---|---|---|
+| 2026-12-06 | Gained and Distortion readouts beside the meters (meter-only): `DistortionMeter` fits the lined-up input to the master with one gain per 100 ms and reads the rest against it, both band-limited alike to 0.35 of the rate; the DC filter's intended change is left out by filtering the reference too | distortion/loudness-cost feature row open → held; new measured row met (agrees with THD+N to 0.0 dB on steady tones; −∞ with nothing limited and no oversampling); every existing report figure byte-identical (diff is the new section and one CPU row; CPU rows kept from CI); audio path untouched (the meter only reads); readout alone 0.15 % of a core |
 | 2026-12-06 | Custom delivery target: "Custom" appended to Delivery Check (saved choices keep their index, tested), with Custom Target, Custom Tolerance and Custom True Peak (meter-only); research refresh (Limit Pro, LimitOne, APEX) adds two feature rows | loudness-standards row held → Keel ahead (Pro-L 2's custom is a LUFS target only); new Custom harness row met; every audio figure in the report byte-identical (diff is the new column; CPU rows kept from CI); audio path untouched (the processor never reads the new parameters); 137/137 tests pass |
 | 2026-12-05 | DC filter (new "DC Filter" switch, off by default): 2nd-order Butterworth high-pass at 5 Hz before the slow stage, double precision, no latency | DC offset filter feature row open → held; new measured row met (offset −20 → −180 dBFS, −0.017 dB at 20 Hz); 0 sample and true-peak overs in 6 new DC-filter modes; every existing report figure byte-identical (diff is new rows and CPU only; local main report matches CI's apart from CPU); default CPU same-machine 3.23 % main vs 3.18–3.19 % branch (noise) |
 | 2026-12-05 | ARIB TR-B32 appended to the Delivery Check (meter-only; saved choices keep their index, tested) | loudness-standards row: TR-B32 gap closed (every Pro-L 2 broadcast standard now covered; custom target still open); broadcast master (−24.0 LUFS, −8.0 dBTP) passes TR-B32; every audio figure byte-identical (report diff is the new column, plus CPU timing not committed) |

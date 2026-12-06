@@ -3,6 +3,7 @@ add_library(keel_engine STATIC
     BandSplitter.cpp
     Clipper.cpp
     DcFilter.cpp
+    DistortionMeter.cpp
     Dither.cpp
     LimiterChain.cpp
     ListenStage.cpp

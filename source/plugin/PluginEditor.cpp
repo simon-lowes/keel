@@ -151,7 +151,9 @@ namespace keel
             { "style", "Style: a starting point that sets the detailed controls. Macros and the Advanced panel adjust from there." },
             { "latency", "Latency: exactly what Keel reports to your host for these settings. The ride stage adds none." },
             { "history", "Gain reduction over the last ten seconds." },
-            { "reset", "Reset: clears integrated loudness, loudness range and true-peak hold." },
+            { "reset", "Reset: clears integrated loudness, loudness range, true-peak hold and overall distortion." },
+            { "cost", "Gained: short-term loudness out minus in. Distortion: what a fixed gain can't explain (gain moving within 100 ms, clipping), "
+                      "against the input, last 400 ms; Overall: since Reset. Never changes the sound." },
         };
 
         const auto found = text.find (id);
@@ -292,6 +294,10 @@ namespace keel
 
         addAndMakeVisible (grHistory);
         grHistory.getProperties().set (helpProperty, explanationFor ("history"));
+
+        // The painted Gained and Distortion readouts explain themselves on hover.
+        addAndMakeVisible (costHover);
+        costHover.getProperties().set (helpProperty, explanationFor ("cost"));
 
         // Set once every child exists, so each takes the look (text boxes copy their colours).
         setLookAndFeel (&lookAndFeel);
@@ -555,28 +561,41 @@ namespace keel
         g.drawText ("oversampling", oversampling.getBounds().translated (oversampling.getWidth() + 10, 0).withWidth (100), juce::Justification::centredLeft);
         g.drawText ("true-peak grid", truePeakGrid.getBounds().translated (truePeakGrid.getWidth() + 10, 0).withWidth (100), juce::Justification::centredLeft);
 
-        // Readouts: always the real master, whatever is being listened to.
+        // Readouts: always the real master, whatever is being listened to. Two columns of five.
         const auto& m = processor.meters;
+        const float outShort = m.shortTerm.load(), inShort = m.inputShortTerm.load();
+        const juce::String gained = outShort > -70.0f && inShort > -70.0f
+                                      ? juce::String (outShort - inShort >= 0.0f ? "+" : "") + juce::String (outShort - inShort, 1) + " LU"
+                                      : juce::String ("--");
+        auto distortionText = [] (float db)
+        {
+            if (std::isnan (db))
+                return juce::String ("--");
+            return db <= -150.0f ? juce::String ("< -150 dB") : juce::String (db, 1) + " dB";
+        };
         const std::pair<const char*, juce::String> rows[] = {
             { "Momentary", formatDb (m.momentary.load(), "LUFS") },
             { "Short-term", formatDb (m.shortTerm.load(), "LUFS") },
             { "Integrated", formatDb (m.integrated.load(), "LUFS") },
             { "Range", juce::String (m.loudnessRange.load(), 1) + " LU" },
+            { "Input", formatDb (m.inputShortTerm.load(), "LUFS") },
             { "True peak", formatDb (m.truePeak.load(), "dBTP") },
             { "Reduction", juce::String (m.gainReduction.load(), 1) + " dB" },
-            { "Input", formatDb (m.inputShortTerm.load(), "LUFS") },
+            { "Gained", gained },
+            { "Distortion", distortionText (m.distortion.load()) },
+            { "Overall", distortionText (m.distortionOverall.load()) },
         };
+        constexpr int truePeakRow = 5;
         g.setFont (juce::FontOptions (13.0f));
-        const int rowHeight = 19;
         for (int i = 0; i < static_cast<int> (std::size (rows)); ++i)
         {
-            const int column = i < 4 ? 0 : 1;
-            const int row = i < 4 ? i : i - 4;
-            const auto cell = juce::Rectangle<int> (readoutArea.getX() + column * readoutArea.getWidth() / 2, readoutArea.getY() + row * rowHeight,
-                                                    readoutArea.getWidth() / 2 - 8, rowHeight);
+            const int column = i / readoutRows;
+            const int row = i % readoutRows;
+            const auto cell = juce::Rectangle<int> (readoutArea.getX() + column * readoutArea.getWidth() / 2, readoutArea.getY() + row * readoutRowHeight,
+                                                    readoutArea.getWidth() / 2 - 8, readoutRowHeight);
             g.setColour (colours::dimText);
             g.drawText (rows[i].first, cell, juce::Justification::centredLeft);
-            g.setColour (i == 4 && m.truePeak.load() > truePeakWarningDb ? colours::warning : colours::text);
+            g.setColour (i == truePeakRow && m.truePeak.load() > truePeakWarningDb ? colours::warning : colours::text);
             g.drawText (rows[i].second, cell, juce::Justification::centredRight);
         }
 
@@ -635,8 +654,10 @@ namespace keel
 
         // Meters.
         meterArea = { 556, 54, getWidth() - 572, 340 };
-        grHistory.setBounds (meterArea.getX(), 72, meterArea.getWidth(), 140);
-        readoutArea = { meterArea.getX(), 222, meterArea.getWidth(), 4 * 19 };
+        grHistory.setBounds (meterArea.getX(), 72, meterArea.getWidth(), 124);
+        readoutArea = { meterArea.getX(), 204, meterArea.getWidth(), readoutRows * readoutRowHeight };
+        // Gained, Distortion and Overall: the right column's last three rows.
+        costHover.setBounds (readoutArea.getCentreX(), readoutArea.getY() + 2 * readoutRowHeight, readoutArea.getWidth() / 2, 3 * readoutRowHeight);
         resetButton.setBounds (meterArea.getRight() - 64, 306, 64, 22);
         if (customDelivery[0].isVisible())
         {

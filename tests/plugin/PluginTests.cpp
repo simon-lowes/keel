@@ -639,3 +639,69 @@ TEST_CASE ("Delivery check Custom: its controls appear only when Custom is chose
     editor.refresh();
     CHECK_FALSE (target->isVisible());
 }
+
+//==============================================================================
+// Gained and Distortion readouts (DistortionMeter): meter-only.
+
+namespace
+{
+    /** Plays a sine at `frequency` through in blocks. */
+    void playTone (keel::KeelProcessor& p, double seconds, float amplitude, double frequency)
+    {
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+        for (int b = 0; b < static_cast<int> (seconds * rate / 512); ++b)
+        {
+            for (int i = 0; i < 512; ++i)
+            {
+                const float v = amplitude * static_cast<float> (std::sin (phase));
+                phase += 2.0 * std::numbers::pi * frequency / rate;
+                buffer.setSample (0, i, v);
+                buffer.setSample (1, i, v);
+            }
+            p.processBlock (buffer, midi);
+        }
+    }
+}
+
+TEST_CASE ("Distortion readout: nothing before audio, the floor when nothing is limited, a reading when it is", "[plugin][distortion]")
+{
+    keel::KeelProcessor processor;
+    prepare (processor);
+    CHECK (std::isnan (processor.meters.distortion.load()));
+    CHECK (std::isnan (processor.meters.distortionOverall.load()));
+
+    playTone (processor, 2.0, 0.1f, 440.0); // -20 dBFS: no gain reduction (4x oversampling, true peak 8x)
+    CHECK (processor.meters.distortion.load() < -120.0f);
+    CHECK (processor.meters.distortionOverall.load() < -120.0f);
+
+    set (processor, keel::ids::input, 24.0f); // 4 dB past full scale into a -1 dB ceiling, with Forward's clipper
+    set (processor, keel::ids::clipBalance, 50.0f);
+    playTone (processor, 2.0, 0.1f, 440.0);
+    const float recent = processor.meters.distortion.load();
+    CHECK (recent > -80.0f);
+    CHECK (recent < 0.0f);
+    CHECK (processor.meters.distortionOverall.load() > -100.0f); // since reset, mostly limited
+    CHECK (processor.meters.shortTerm.load() - processor.meters.inputShortTerm.load() > 10.0f); // Gained: -20 dBFS in, about -2 out
+
+    processor.resetMeters();
+    playTone (processor, 2.0, 0.1f, 440.0);
+    CHECK_THAT (processor.meters.distortionOverall.load(), WithinAbs (recent, 1.0)); // steady: overall agrees with recent
+}
+
+TEST_CASE ("Distortion readout leaves out what the DC filter does on purpose", "[plugin][distortion]")
+{
+    // At 30 Hz the filter turns the phase by about 14 degrees: about -12 dB of
+    // residual if the readout compared the filtered output with the raw input.
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::dcFilter, 1.0f);
+    prepare (processor);
+    playTone (processor, 4.0, 0.1f, 30.0);
+    CHECK (processor.meters.distortion.load() < -100.0f);
+
+    // Switched off: the reading pauses, then the plain input applies again.
+    set (processor, keel::ids::dcFilter, 0.0f);
+    playTone (processor, 3.0, 0.1f, 30.0);
+    CHECK (processor.meters.distortion.load() < -100.0f);
+}

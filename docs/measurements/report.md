@@ -132,6 +132,38 @@ A drum-like loop (kick, snare, hats, sustained bass; 120 bpm, 48 kHz, 8 s) drive
 | Forward | 4.6 LU | 10.1 dB | 1.90 dB |
 | Wide | 4.2 LU | 10.5 dB | 2.08 dB |
 
+## Distortion readout
+
+The plug-in shows what limiting costs beside what it gains: *Gained* (short-term loudness out minus in) and *Distortion* (`source/engine/DistortionMeter.h`): each 100 ms, per channel, the input lined up with the output is fitted to the output with the one gain that matches best; what's left (gain moving within the 100 ms, clipping, the true-peak stage, dither) is read against the fitted part, over the last 400 ms and since reset. It only reads the audio, never changes it. Below, *overall* readings from the engine (4× oversampling, true peak 8×, ceiling −1 dB, 48 kHz).
+
+### Against THD+N on a steady tone
+
+1 kHz sine driven into the style by the amount shown; readout and THD+N (*Distortion against gain reduction*'s method) over the same last 2 s. For a steady tone the two measure the same thing, so they should agree; at the float floor (below about −120 dB) both read noise.
+
+| Style | Drive | Readout | THD+N |
+|---|---|---|---|
+| Clear | 3 dB over | −157.2 dB | −146.5 dB |
+| Clear | 6 dB over | −152.3 dB | −147.7 dB |
+| Clear | 12 dB over | −150.9 dB | −147.5 dB |
+| Forward | 3 dB over | −157.2 dB | −146.5 dB |
+| Forward | 6 dB over | −40.1 dB | −40.1 dB |
+| Forward | 12 dB over | −12.5 dB | −12.5 dB |
+
+### On the drum loop
+
+The *Transient preservation* loop driven 8 dB into each style, readout over all but the first second. The first two lines are the loop 6 dB under the ceiling, where nothing is limited: without oversampling the output is the input, bit for bit; with it, the readout finds the oversampling filters' own small in-band departure from a pure delay on this broadband loop (its hats run up to Nyquist). Steady tones null below −138 dBFS (*Latency and null*), since a filter's ripple at one frequency is just a gain.
+
+| Style | Loudness gained | Distortion readout |
+|---|---|---|
+| Clear, 6 dB under (no limiting), no oversampling | 0.0 LU | −∞ |
+| Clear, 6 dB under (no limiting), 4× | 0.0 LU | −95.0 dB |
+| Clear | 4.3 LU | −19.4 dB |
+| Dense | 4.5 LU | −18.8 dB |
+| Punch | 2.7 LU | −25.9 dB |
+| Steady Bass | 3.5 LU | −22.9 dB |
+| Forward | 4.6 LU | −20.1 dB |
+| Wide | 4.2 LU | −20.5 dB |
+
 ## Fine peaks
 
 The fast stage reading the crest between its samples (off by default; see `source/engine/PeakLimiter.h`), Clear style otherwise, 48 kHz. Without it, the gain on a steady high twin tone follows the sampled crest as it drifts against the sample grid (sidebands about ±3 Hz around each tone); with it, only the crest itself counts. What's left is the twin tone's own true peak changing from beat to beat (sidebands at about ±19 Hz, where its crests and beats realign), which any peak limiter whose release is quicker than that follows. Same methods as above.
@@ -287,5 +319,6 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 | 4× oversampling, true peak 16×, tight | 5.32 % |
 | 4× oversampling, true peak 16× | 4.53 % |
 | 4× oversampling, true peak 8×, DC filter | 3.21 % |
+| Distortion readout alone (plug-in meter, beside any mode) | 0.15 % |
 
 Result: all checks passed.

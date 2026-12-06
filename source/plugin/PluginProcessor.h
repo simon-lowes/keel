@@ -6,6 +6,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <limits>
+
 namespace keel
 {
 
@@ -57,6 +59,11 @@ public:
         std::atomic<float> loudnessRange { 0.0f }, truePeak { -100.0f }, gainReduction { 0.0f };
         std::atomic<float> inputShortTerm { -100.0f };
         std::atomic<float> matchGain { 0.0f }, previewGain { 0.0f }; // dB, what Compare and the preview apply
+
+        /** Distortion against the input (DistortionMeter): last 400 ms and since reset, in dB,
+            held within -150 (the readout's floor) and +50; NaN when there's nothing to read. */
+        std::atomic<float> distortion { std::numeric_limits<float>::quiet_NaN() };
+        std::atomic<float> distortionOverall { std::numeric_limits<float>::quiet_NaN() };
 
         /** Deepest gain reduction (dB) since the interface last took it, for the history. */
         std::atomic<float> gainReductionPeak { 0.0f };

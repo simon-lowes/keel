@@ -6,6 +6,7 @@
 
 #include "DcFilter.h"
 #include "DeliverySpec.h"
+#include "DistortionMeter.h"
 #include "LimiterChain.h"
 #include "LoudnessMeter.h"
 #include "Measurements.h"
@@ -447,6 +448,98 @@ namespace
     }
 
     //==========================================================================
+    /** The plug-in's Distortion readout (DistortionMeter) over `output` against `input`, lined up, from `from` on. */
+    double distortionReadingDb (const Buffer& input, const Buffer& output, std::size_t from, double sampleRate)
+    {
+        keel::DistortionMeter meter;
+        meter.prepare (sampleRate, static_cast<int> (output.size()));
+        const std::size_t length = output[0].size();
+        std::vector<const float*> x (output.size()), y (output.size());
+        for (std::size_t start = from; start < length; start += 512)
+        {
+            const auto n = static_cast<int> (std::min<std::size_t> (512, length - start));
+            for (std::size_t ch = 0; ch < output.size(); ++ch)
+            {
+                x[ch] = input[ch].data() + start;
+                y[ch] = output[ch].data() + start;
+            }
+            meter.process (x.data(), y.data(), static_cast<int> (output.size()), n);
+        }
+        return meter.getOverallDb();
+    }
+
+    std::string readingText (double value)
+    {
+        return std::isfinite (value) ? fixed (value, 1) + " dB" : (value < 0.0 ? "−∞" : "no reading");
+    }
+
+    void distortionReadoutSection()
+    {
+        out << "## Distortion readout\n\n"
+            << "The plug-in shows what limiting costs beside what it gains: *Gained* (short-term loudness out minus in) and "
+            << "*Distortion* (`source/engine/DistortionMeter.h`): each 100 ms, per channel, the input lined up with the output "
+            << "is fitted to the output with the one gain that matches best; what's left (gain moving within the 100 ms, "
+            << "clipping, the true-peak stage, dither) is read against the fitted part, over the last 400 ms and since reset. "
+            << "It only reads the audio, never changes it. Below, *overall* readings from the engine (4× oversampling, "
+            << "true peak 8×, ceiling −1 dB, 48 kHz).\n\n"
+            << "### Against THD+N on a steady tone\n\n"
+            << "1 kHz sine driven into the style by the amount shown; readout and THD+N (*Distortion against gain reduction*'s "
+            << "method) over the same last 2 s. For a steady tone the two measure the same thing, so they should agree; at the "
+            << "float floor (below about −120 dB) both read noise.\n\n"
+            << "| Style | Drive | Readout | THD+N |\n|---|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const auto from = static_cast<std::size_t> (sampleRate);
+        for (const char* style : { "Clear", "Forward" })
+        {
+            const auto s = styleSettings (style);
+            for (double over : { 3.0, 6.0, 12.0 })
+            {
+                const auto input = keel::test::makeSine (2, static_cast<int> (sampleRate * 3) + edgeSamples, sampleRate, 1000.0, s.ceiling * std::pow (10.0, over / 20.0));
+                const auto output = processAligned (s, input, sampleRate);
+                const double reading = distortionReadingDb (input, output, from, sampleRate);
+                const double thd = keel::test::thdPlusNoiseDb (output[0], from, sampleRate, 1000.0);
+                out << "| " << style << " | " << fixed (over, 0) << " dB over | " << readingText (reading) << " | " << fixed (thd, 1) << " dB |\n";
+                if (thd > -120.0)
+                    check (std::abs (reading - thd) < 0.5, std::string ("distortion readout agrees with THD+N, ") + style);
+            }
+        }
+
+        out << "\n### On the drum loop\n\n"
+            << "The *Transient preservation* loop driven 8 dB into each style, readout over all but the first second. The "
+            << "first two lines are the loop 6 dB under the ceiling, where nothing is limited: without oversampling the "
+            << "output is the input, bit for bit; with it, the readout finds the oversampling filters' own small in-band "
+            << "departure from a pure delay on this broadband loop (its hats run up to Nyquist). Steady tones null below "
+            << "−138 dBFS (*Latency and null*), since a filter's ripple at one frequency is just a gain.\n\n"
+            << "| Style | Loudness gained | Distortion readout |\n|---|---|---|\n";
+        const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+        for (int factor : { 1, 4 })
+        {
+            auto s = styleSettings ("Clear");
+            s.oversampling = factor;
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, -6.0 / 20.0));
+            const auto output = processAligned (s, input, sampleRate);
+            const double reading = distortionReadingDb (input, output, from, sampleRate);
+            out << "| Clear, 6 dB under (no limiting), " << (factor == 1 ? std::string ("no oversampling") : std::to_string (factor) + "×") << " | "
+                << fixed (keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (input, sampleRate), 1)
+                << " LU | " << readingText (reading) << " |\n";
+            check (reading < (factor == 1 ? -120.0 : -80.0), "distortion readout at zero gain reduction");
+        }
+        for (const char* style : { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide" })
+        {
+            const auto s = styleSettings (style);
+            auto reference = dry;
+            scale (reference, s.ceiling);
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+            const auto output = processAligned (s, input, sampleRate);
+            const double gained = keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate);
+            out << "| " << style << " | " << fixed (gained, 1) << " LU | " << readingText (distortionReadingDb (input, output, from, sampleRate)) << " |\n";
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
     void finePeaksSection()
     {
         out << "## Fine peaks\n\n"
@@ -835,6 +928,24 @@ namespace
             s.dcFilter = true;
             row (modeName (s), s);
         }
+        {
+            // The plug-in's Distortion readout runs beside the chain, on the input and the master.
+            keel::DistortionMeter meter;
+            meter.prepare (sampleRate, 2);
+            double best = 1.0e30;
+            for (int run = 0; run < 3; ++run)
+            {
+                const auto start = std::chrono::steady_clock::now();
+                for (std::size_t at = 0; at < material[0].size(); at += 512)
+                {
+                    const int n = static_cast<int> (std::min<std::size_t> (512, material[0].size() - at));
+                    const float* p[] = { material[0].data() + at, material[1].data() + at };
+                    meter.process (p, p, 2, n);
+                }
+                best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
+            }
+            out << "| Distortion readout alone (plug-in meter, beside any mode) | " << fixed (100.0 * best / seconds, 2) << " % |\n";
+        }
         out << "\n";
     }
 
@@ -1085,6 +1196,7 @@ int main (int argc, char** argv)
     distortionSection();
     intermodulationSection();
     transientSection();
+    distortionReadoutSection();
     finePeaksSection();
     tightSection();
     dcFilterSection();
