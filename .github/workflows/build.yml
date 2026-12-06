@@ -76,6 +76,11 @@ jobs:
         shell: bash
         run: |
           ./build/tools/measure/keel_measure measurement-report.md > /dev/null
+          # Objective perceptual scores (ViSQOL, test tool only; NOTICE.md).
+          python3 -m venv .venv-visqol
+          .venv-visqol/bin/pip install --quiet "visqol-python[accel]==3.8.0"
+          ./build/tools/measure/keel_measure --audio=visqol-pairs
+          .venv-visqol/bin/python tools/measure/visqol_section.py visqol-pairs measurement-report.md
           cat measurement-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload measurement report

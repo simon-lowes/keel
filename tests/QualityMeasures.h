@@ -211,6 +211,58 @@ namespace keel::test
         return buffer;
     }
 
+    /** The drum loop under tonal parts, normalised to a sample peak of 1: a four-chord
+        pad (A minor, F, C, G; one chord per bar, 8 band-limited harmonics per note,
+        voiced a little differently left and right) and a plucked bass following the
+        roots. Sustained harmonics are where a limiter's gain movement turns into
+        intermodulation; the drums are what move it. Deterministic for a given seed. */
+    inline Buffer makeMix (int channels, int samples, double sampleRate, unsigned seed = 1)
+    {
+        auto buffer = makeDrumLoop (channels, samples, sampleRate, seed);
+        const int bar = static_cast<int> (sampleRate * 2.0), beat = bar / 4;
+        // MIDI notes: A minor, F major, C major, G major (third inversions kept close).
+        constexpr int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 55, 60, 64 }, { 55, 59, 62 } };
+        constexpr int roots[4] = { 33, 29, 36, 31 };
+        auto hz = [] (int note) { return 440.0 * std::pow (2.0, (note - 69) / 12.0); };
+        const double nyquist = 0.5 * sampleRate;
+
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            auto& x = buffer[static_cast<std::size_t> (ch)];
+            const double detune = ch == 0 ? 0.998 : 1.002;
+            for (int n = 0; n < samples; ++n)
+            {
+                const int chord = (n / bar) % 4;
+                const double tBar = (n % bar) / sampleRate, tBeat = (n % beat) / sampleRate;
+                const double t = n / sampleRate;
+
+                double pad = 0.0;
+                for (int note : chords[chord])
+                {
+                    const double f0 = hz (note) * detune;
+                    for (int h = 1; h <= 8 && h * f0 < nyquist; ++h)
+                        pad += std::sin (2.0 * std::numbers::pi * h * f0 * t + h * note) / h;
+                }
+                const double swell = std::min (1.0, tBar / 0.05) * std::min (1.0, (2.0 - tBar) / 0.05);
+                double s = 0.25 * swell * pad;
+
+                const double fb = hz (roots[chord]);
+                double bass = 0.0;
+                for (int h = 1; h <= 6 && h * fb < nyquist; ++h)
+                    bass += std::sin (2.0 * std::numbers::pi * h * fb * tBeat) / (h * h);
+                s += 0.5 * std::exp (-tBeat / 0.25) * std::min (1.0, tBeat / 0.002) * bass;
+
+                x[static_cast<std::size_t> (n)] = static_cast<float> (x[static_cast<std::size_t> (n)] + s);
+            }
+        }
+
+        const float peak = samplePeak (buffer);
+        for (auto& channel : buffer)
+            for (auto& v : channel)
+                v /= peak;
+        return buffer;
+    }
+
     /** Peak over RMS of all channels, in dB, from sample `from` on. */
     inline double crestFactorDb (const Buffer& buffer, std::size_t from = 0)
     {

@@ -48,6 +48,21 @@ TEST_CASE ("A pure gain keeps the envelope exactly", "[measures]")
     CHECK (crestFactorDb (output) == Catch::Approx (crestFactorDb (input)).margin (1.0e-6));
 }
 
+TEST_CASE ("The tonal mix is the drum loop plus sustained parts, peaking at 1", "[measures]")
+{
+    const double fs = 48000.0;
+    const auto mix = makeMix (2, static_cast<int> (fs * 4), fs);
+    REQUIRE (samplePeak (mix) == Catch::Approx (1.0f));
+    CHECK (mix == makeMix (2, static_cast<int> (fs * 4), fs)); // deterministic
+    CHECK (mix[0] != mix[1]);                                 // not dual mono
+
+    // The pad and bass fill the space between hits, so the crest factor is lower
+    // than the drums' alone, and the low end (pitched bass) is still there.
+    const auto drums = makeDrumLoop (2, static_cast<int> (fs * 4), fs);
+    CHECK (crestFactorDb (mix) < crestFactorDb (drums) - 1.0);
+    CHECK (crestFactorDb (mix) > 6.0);
+}
+
 TEST_CASE ("Flattening the onsets raises the envelope error", "[measures]")
 {
     const double fs = 48000.0;

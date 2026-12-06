@@ -10,7 +10,7 @@ figure, the cell says so: Keel publishing it at all is the point.
 
 A change is merged only if every figure here improves or holds.
 
-Last updated: 2026-12-06 (Gained and Distortion readouts).
+Last updated: 2026-12-06 (ViSQOL scores in the harness).
 
 ## Measured quality
 
@@ -48,7 +48,7 @@ ceiling −1 dB).
 | Delivery Check, Custom (harness; `report.md`, Delivery check) | example spec −12 LUFS ±0.5 LU, −1 dBTP: streaming master (−12.0 LUFS, −1.2 dBTP) passes; the same at a −2 dB ceiling (−13.0 LUFS) fails, 1.0 LU quiet; broadcast master fails, 12.0 LU quiet; set to R 128's figures it agrees with R 128 at every point of a 0.05 dB grid over −26 to −20 LUFS and −2 to 0 dBTP (test); audio bit-identical with Custom chosen (plug-in test) | Pro-L 2: custom target only, no figures ([manual](https://www.fabfilter.com/help/pro-l/using/loudnessmetering)) | verdicts match the spec as displayed; never changes the audio | **met** |
 | Distortion readout (`report.md`, Distortion readout; meter-only) | agrees with THD+N on a steady 1 kHz tone to 0.0 dB (Forward 6 / 12 dB over: −40.1 / −12.5 dB both; tests: tanh-saturated tones within 0.01 dB, 10 Hz gain modulation and added noise at their analytic levels); drum loop 8 dB over: Clear −19.4, Dense −18.8, Punch −25.9, Steady Bass −22.9, Forward −20.1, Wide −20.5 dB; nothing limited: −∞ without oversampling, −95.0 dB at 4× (the oversampling filters' own in-band error on a broadband loop) | Softube Limit Pro: "distortion metering", method and figures unpublished ([Rekkerd](https://rekkerd.org/softube-launches-limit-pro-and-limit-go-limiter-effect-plugins/)) | agrees with THD+N within 0.5 dB where both read above −120 dB; < −120 dB with nothing limited and no oversampling | **met** |
 | CPU, distortion readout (plug-in meter, runs beside any mode) | 0.15 % alone, local run (default chain 4.09 % in the same run: +3.7 %) | not published | ≤ +5 % over the default chain | baseline |
-| Objective perceptual score (ViSQOL, Apache-2.0) | not yet measured | not published | add to harness | open |
+| Objective perceptual score, ViSQOL v3 audio mode (MOS-LQO, 1 to 4.73; `report.md`, Objective perceptual score) | Clear 4 / 8 / 12 dB over: drum loop 4.59 / 4.26 / 4.06, tonal mix 4.49 / 4.37 / 4.36; at 8 dB every style 4.23–4.29 (drums) and 4.36–4.40 (mix); Fine peaks and Tight within 0.01 of Clear. Scale: identical 4.73; a plain hard clip at the ceiling 4.66 on the drums but 3.71 on the mix | none found: no vendor of the six publishes an objective quality score | publish for every style; at 8 dB over, no style below 4.2 on either signal | **baseline** (new): every style meets it; the drum loop's fall with drive is gain movement after each hit, which ViSQOL marks harder than clipping the hits |
 
 ## Features
 
@@ -88,8 +88,13 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
    (−106.9 dB). Candidate: a new style with Fine peaks on and a hold or
    release that bridges about 50 ms, measured for transients before adding.
    Existing styles are never retuned.
-3. ViSQOL in the harness.
-4. External side-chain.
+3. External side-chain.
+4. Drum-loop ViSQOL at 8 dB over (4.23–4.29 → ≥ 4.4): ViSQOL scores a plain
+   clip of the drum hits at 4.66 but every style's gain movement lower, while
+   on the tonal mix clipping falls to 3.71. Candidate: a new style that hands
+   short hits to the clipper (oversampled, ADAA) and keeps the gain still,
+   scored on both signals and the twin tone before adding. Existing styles are
+   never retuned.
 5. Exact pieces for the clipper at 8× and 16× as an option: the 16× column
    (−126 dB with a medium or soft knee, worse than order 1) is limited by the
    same subtraction rounding that 32× now avoids; exact pieces should reach
@@ -99,6 +104,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 | Date | Change | Before → after |
 |---|---|---|
+| 2026-12-06 | Objective perceptual score in the harness: `keel_measure --audio=DIR` renders reference/processed pairs (drum loop and a new tonal mix, `makeMix`), `tools/measure/visqol_section.py` scores them with ViSQOL v3 audio mode (visqol-python 3.8.0, Apache-2.0; NOTICE.md) and CI adds the section to the report | ViSQOL row open → baseline (Clear 8 dB over 4.26 drums / 4.37 mix; no style below 4.23); every existing report figure byte-identical (local full run: only CPU rows differ, kept from CI); engine and plug-in untouched; ViSQOL scores identical with and without Numba (checked on two pairs) |
 | 2026-12-06 | Gained and Distortion readouts beside the meters (meter-only): `DistortionMeter` fits the lined-up input to the master with one gain per 100 ms and reads the rest against it, both band-limited alike to 0.35 of the rate; the DC filter's intended change is left out by filtering the reference too | distortion/loudness-cost feature row open → held; new measured row met (agrees with THD+N to 0.0 dB on steady tones; −∞ with nothing limited and no oversampling); every existing report figure byte-identical (diff is the new section and one CPU row; CPU rows kept from CI); audio path untouched (the meter only reads); readout alone 0.15 % of a core |
 | 2026-12-06 | Custom delivery target: "Custom" appended to Delivery Check (saved choices keep their index, tested), with Custom Target, Custom Tolerance and Custom True Peak (meter-only); research refresh (Limit Pro, LimitOne, APEX) adds two feature rows | loudness-standards row held → Keel ahead (Pro-L 2's custom is a LUFS target only); new Custom harness row met; every audio figure in the report byte-identical (diff is the new column; CPU rows kept from CI); audio path untouched (the processor never reads the new parameters); 137/137 tests pass |
 | 2026-12-05 | DC filter (new "DC Filter" switch, off by default): 2nd-order Butterworth high-pass at 5 Hz before the slow stage, double precision, no latency | DC offset filter feature row open → held; new measured row met (offset −20 → −180 dBFS, −0.017 dB at 20 Hz); 0 sample and true-peak overs in 6 new DC-filter modes; every existing report figure byte-identical (diff is new rows and CPU only; local main report matches CI's apart from CPU); default CPU same-machine 3.23 % main vs 3.18–3.19 % branch (noise) |
