@@ -67,7 +67,7 @@ interface) to the working directory.
 ## Styles (`source/plugin/Styles.cpp`)
 
 Original starting points, each with a one-line explanation shown beside the
-Style box: Clear (the defaults), Dense, Punch, Steady Bass, Forward and Wide.
+Style box: Clear (the defaults), Dense, Punch, Steady Bass, Forward, Wide and Rounded.
 Choosing one sets the timing, low-end, detection, stereo and clipper controls
 and returns the macros to neutral; input, ceiling, true peak, tight, fine peaks,
 DC filter, oversampling, dither and listening are left alone. The box reads "Custom" once anything

@@ -305,6 +305,30 @@ TEST_CASE ("Choosing a style sets its controls and the interface shows it", "[pl
     CHECK (editor.styleText() == punch.explanation);
 }
 
+TEST_CASE ("New styles are appended: earlier ones keep their place and their names", "[plugin][styles]")
+{
+    const std::vector<juce::String> shipped { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide", "Rounded" };
+    REQUIRE (keel::styles().size() >= shipped.size());
+    for (std::size_t i = 0; i < shipped.size(); ++i)
+        CHECK (keel::styles()[i].name == shipped[i]);
+
+    // Every style is distinct, so the box can always name what's set.
+    for (std::size_t i = 0; i < keel::styles().size(); ++i)
+        for (std::size_t j = i + 1; j < keel::styles().size(); ++j)
+            CHECK (keel::styles()[i].values != keel::styles()[j].values);
+}
+
+TEST_CASE ("Rounded hands the peaks to a soft clipper", "[plugin][styles]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+    editor.styleBox().setSelectedItemIndex (6, juce::sendNotificationSync);
+    CHECK (keel::matchingStyle (processor.parameters) == "Rounded");
+    CHECK_THAT (value (processor, keel::ids::clipBalance), WithinAbs (75.0, 1.0e-3));
+    CHECK_THAT (value (processor, keel::ids::clipKnee), WithinAbs (60.0, 1.0e-3));
+    CHECK_THAT (value (processor, keel::ids::release), WithinAbs (50.0, 1.0e-3));
+}
+
 TEST_CASE ("Every parameter is automatable and survives save and restore", "[plugin][state]")
 {
     keel::KeelProcessor source;
