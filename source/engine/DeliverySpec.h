@@ -31,6 +31,10 @@ namespace keel
       section 4.2) states them. ARIB's own body text (sections 2.1.4, 2.1.5,
       2.2.4) has not been read: its public sample shows headings only.
 
+    - Custom (delivery::custom): a target, tolerance and true-peak limit the
+      user sets, for a client's or platform's own figures. Pro-L 2 lets its
+      loudness target be typed in but has no tolerance or peak limit there.
+
     Comparisons use values rounded to 0.1 dB, as the meters display them: a
     master limited to -1 dBTP reads -1.0 and complies with a -1 dBTP limit.
 */
@@ -57,6 +61,11 @@ namespace delivery
         { "Spotify", -inf, inf, -1.0, -2.0, -14.0, -14.0, false },
         { "ARIB TR-B32", -25.0, -23.0, -1.0, -1.0, inf, -24.0, true }, // appended: saved choices keep their index
     } };
+
+    /** The Custom choice's limits, as the plug-in's three Custom controls set them. */
+    inline constexpr double customLowestTarget = -36.0, customHighestTarget = -6.0;
+    inline constexpr double customHighestTolerance = 5.0;
+    inline constexpr double customLowestPeak = -9.0, customHighestPeak = 0.0;
 
     enum class Loudness
     {
@@ -85,6 +94,22 @@ namespace delivery
     inline double displayed (double db) noexcept
     {
         return std::isfinite (db) ? std::round (db * 10.0) / 10.0 : db;
+    }
+
+    /** A spec the user sets: a target loudness with a symmetric tolerance, and a
+        true-peak limit. Out-of-range inputs are clamped to the controls' ranges.
+        Every figure is rounded to 0.1 dB, as the controls and meters display
+        them, so a float parameter's -14.3 means -14.3 exactly and tolerance 0
+        accepts the target as displayed. */
+    inline DeliverySpec custom (double targetLufs, double toleranceLu, double truePeakLimitDb) noexcept
+    {
+        const double target = targetLufs < customLowestTarget ? customLowestTarget
+                            : (targetLufs > customHighestTarget ? customHighestTarget : targetLufs);
+        const double tolerance = toleranceLu < 0.0 ? 0.0 : (toleranceLu > customHighestTolerance ? customHighestTolerance : toleranceLu);
+        const double peak = truePeakLimitDb < customLowestPeak ? customLowestPeak
+                          : (truePeakLimitDb > customHighestPeak ? customHighestPeak : truePeakLimitDb);
+        const double t = displayed (target), w = displayed (tolerance), p = displayed (peak);
+        return { "Custom", displayed (t - w), displayed (t + w), p, p, inf, t, true };
     }
 
     /** Checks measured integrated loudness (LUFS) and true peak (dBTP) against a spec. */

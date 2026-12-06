@@ -42,6 +42,9 @@ namespace
     const juce::ParameterID tightTruePeakId { ids::tightTruePeak, 1 };
     const juce::ParameterID deliveryCheckId { ids::deliveryCheck, 1 };
     const juce::ParameterID dcFilterId { ids::dcFilter, 1 };
+    const juce::ParameterID deliveryTargetId { ids::deliveryTarget, 1 };
+    const juce::ParameterID deliveryToleranceId { ids::deliveryTolerance, 1 };
+    const juce::ParameterID deliveryPeakId { ids::deliveryPeak, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16, 32 };
@@ -158,8 +161,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
         juce::StringArray checks { "No check" };
         for (const auto& spec : delivery::specs)
             checks.add (spec.name);
+        checks.add ("Custom"); // appended after the published specs: saved choices keep their index
         layout.add (std::make_unique<juce::AudioParameterChoice> (deliveryCheckId, "Delivery Check", checks, 0));
     }
+
+    // The Custom check's figures (delivery::custom). Meter-only like the check itself.
+    layout.add (std::make_unique<Float> (deliveryTargetId, "Custom Target",
+                                         juce::NormalisableRange<float> { static_cast<float> (delivery::customLowestTarget),
+                                                                          static_cast<float> (delivery::customHighestTarget), 0.1f },
+                                         -14.0f, Attributes().withLabel ("LUFS")));
+    layout.add (std::make_unique<Float> (deliveryToleranceId, "Custom Tolerance",
+                                         juce::NormalisableRange<float> { 0.0f, static_cast<float> (delivery::customHighestTolerance), 0.1f },
+                                         1.0f, Attributes().withLabel ("LU")));
+    layout.add (std::make_unique<Float> (deliveryPeakId, "Custom True Peak",
+                                         juce::NormalisableRange<float> { static_cast<float> (delivery::customLowestPeak),
+                                                                          static_cast<float> (delivery::customHighestPeak), 0.1f },
+                                         -1.0f, Attributes().withLabel ("dBTP")));
     return layout;
 }
 

@@ -104,6 +104,9 @@ namespace keel
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment, finePeaksAttachment, tightAttachment, dcFilterAttachment;
         juce::ComboBox dither, ditherShape, style, deliveryCheck;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment, ditherShapeAttachment, deliveryAttachment;
+        // The Delivery Check's Custom figures, shown only when Custom is chosen.
+        std::array<juce::Slider, 3> customDelivery;
+        std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 3> customDeliveryAttachments;
         juce::Label styleExplanation;
         juce::TextButton advancedButton { "Advanced" }, resetButton { "Reset" };
         juce::Label latency, listenStatus, warning, help;

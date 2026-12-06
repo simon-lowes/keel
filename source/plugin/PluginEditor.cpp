@@ -17,6 +17,12 @@ namespace keel
             return value <= -99.0f ? juce::String ("--") : juce::String (value, 1) + " " + unit;
         }
 
+        /** A spec figure: whole numbers bare (-23), others to 0.1 (-14.5, a Custom target). */
+        juce::String figure (double db)
+        {
+            return juce::String (db, std::abs (db - std::round (db)) < 0.05 ? 0 : 1);
+        }
+
         /** One line: how the master stands against a delivery spec (DeliverySpec.h). */
         juce::String deliveryLine (const DeliverySpec& spec, float integrated, float truePeak, bool& complies)
         {
@@ -32,8 +38,8 @@ namespace keel
             switch (v.loudness)
             {
                 case L::noReading: parts.add ("waiting for loudness"); break;
-                case L::tooQuiet: parts.add (juce::String (-v.offsetLu, 1) + " LU below " + juce::String (spec.referenceLufs, 0) + " LUFS"); break;
-                case L::tooLoud: parts.add (juce::String (v.offsetLu, 1) + " LU above " + juce::String (spec.referenceLufs, 0) + " LUFS"); break;
+                case L::tooQuiet: parts.add (juce::String (-v.offsetLu, 1) + " LU below " + figure (spec.referenceLufs) + " LUFS"); break;
+                case L::tooLoud: parts.add (juce::String (v.offsetLu, 1) + " LU above " + figure (spec.referenceLufs) + " LUFS"); break;
                 case L::within: break;
                 case L::notChecked:
                     parts.add (v.offsetLu > 0.0 ? "turned down " + juce::String (v.offsetLu, 1) + " dB"
@@ -41,7 +47,7 @@ namespace keel
                     break;
             }
             if (! v.truePeakOk)
-                parts.add ("true peak " + juce::String (-v.truePeakMarginDb, 1) + " dB over " + juce::String (v.truePeakLimitDb, 0) + " dBTP");
+                parts.add ("true peak " + juce::String (-v.truePeakMarginDb, 1) + " dB over " + figure (v.truePeakLimitDb) + " dBTP");
             if (complies)
                 parts.insert (0, "complies");
             line << parts.joinIntoString ("; ");
@@ -137,6 +143,9 @@ namespace keel
             { ids::tightTruePeak, "Tight: with true peak on, bounds the peak between grid points instead of keeping a safety gap, so the master comes within about 0.01 dB of the ceiling." },
             { ids::dcFilter, "DC filter: removes any DC offset before limiting, so both halves of the wave reach the ceiling alike. Leaves everything from 20 Hz up within 0.02 dB." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
+            { ids::deliveryTarget, "Custom target: the integrated loudness your delivery asks for, in LUFS." },
+            { ids::deliveryTolerance, "Custom tolerance: how far either side of the target still complies, in LU. 0 means the target exactly, as displayed." },
+            { ids::deliveryPeak, "Custom true peak: the highest true peak your delivery allows, in dBTP." },
             { ids::ditherShaping, "Shaped: moves the dither's hiss away from the frequencies hearing is most sensitive to." },
             { ids::ditherShape, "Shape: Gentle tilts the hiss up a little; Hearing follows the threshold of hearing, about 4 dB quieter by ITU-R 468 at 44.1 kHz, with more energy above 15 kHz." },
             { "style", "Style: a starting point that sets the detailed controls. Macros and the Advanced panel adjust from there." },
@@ -196,6 +205,30 @@ namespace keel
         addCombo (dither, ids::dither, ditherAttachment);
         addCombo (ditherShape, ids::ditherShape, ditherShapeAttachment);
         addCombo (deliveryCheck, ids::deliveryCheck, deliveryAttachment);
+
+        {
+            const char* customIds[] = { ids::deliveryTarget, ids::deliveryTolerance, ids::deliveryPeak };
+            for (std::size_t i = 0; i < customDelivery.size(); ++i)
+            {
+                auto& slider = customDelivery[i];
+                addChildComponent (slider);
+                slider.setSliderStyle (juce::Slider::LinearBar);
+                slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 0, 0);
+                // A faint fill, so the value stays readable over it.
+                slider.setColour (juce::Slider::trackColourId, colours::accent.withAlpha (0.22f));
+                slider.setColour (juce::Slider::backgroundColourId, colours::panel);
+                slider.setColour (juce::Slider::textBoxOutlineColourId, colours::outline);
+                slider.setColour (juce::Slider::textBoxTextColourId, colours::text);
+                customDeliveryAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.parameters, customIds[i], slider);
+                const juce::String prefix = i == 1 ? juce::String (juce::CharPointer_UTF8 ("\xc2\xb1")) : juce::String();
+                const juce::String unit = i == 0 ? " LUFS" : (i == 1 ? " LU" : " dBTP");
+                slider.textFromValueFunction = [prefix, unit] (double v) { return prefix + juce::String (v, 1) + unit; };
+                slider.valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("-0123456789.").getDoubleValue(); };
+                slider.updateText();
+                slider.getProperties().set (helpProperty, explanationFor (customIds[i]));
+                controls[customIds[i]] = &slider;
+            }
+        }
 
         addAndMakeVisible (ditherShaping);
         shapingAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::ditherShaping, ditherShaping);
@@ -469,12 +502,23 @@ namespace keel
         const float tp = processor.meters.truePeak.load();
         // Above -1 dBTP as displayed (a master at a -1 dB ceiling reads -1.0 and is fine).
         const int checkChoice = juce::roundToInt (processor.parameters.getRawParameterValue (ids::deliveryCheck)->load());
-        if (checkChoice > 0 && checkChoice <= static_cast<int> (delivery::specs.size()))
+        const int customChoice = static_cast<int> (delivery::specs.size()) + 1;
+        const bool showCustom = checkChoice == customChoice;
+        if (customDelivery[0].isVisible() != showCustom)
+        {
+            for (auto& slider : customDelivery)
+                slider.setVisible (showCustom);
+            resized();
+        }
+        if (checkChoice > 0 && checkChoice <= customChoice)
         {
             // The chosen spec sets the peak limit, so its verdict replaces the generic warning.
+            const auto spec = showCustom ? delivery::custom (processor.parameters.getRawParameterValue (ids::deliveryTarget)->load(),
+                                                             processor.parameters.getRawParameterValue (ids::deliveryTolerance)->load(),
+                                                             processor.parameters.getRawParameterValue (ids::deliveryPeak)->load())
+                                         : delivery::specs[static_cast<std::size_t> (checkChoice - 1)];
             bool complies = false;
-            const auto line = deliveryLine (delivery::specs[static_cast<std::size_t> (checkChoice - 1)],
-                                            processor.meters.integrated.load(), tp, complies);
+            const auto line = deliveryLine (spec, processor.meters.integrated.load(), tp, complies);
             warning.setColour (juce::Label::textColourId, complies ? colours::accent : colours::warning);
             warning.setText (line, juce::dontSendNotification);
         }
@@ -594,7 +638,17 @@ namespace keel
         grHistory.setBounds (meterArea.getX(), 72, meterArea.getWidth(), 140);
         readoutArea = { meterArea.getX(), 222, meterArea.getWidth(), 4 * 19 };
         resetButton.setBounds (meterArea.getRight() - 64, 306, 64, 22);
-        deliveryCheck.setBounds (meterArea.getX(), 306, 140, 22);
+        if (customDelivery[0].isVisible())
+        {
+            // Custom: a narrower box, then target, tolerance and true-peak limit before Reset.
+            deliveryCheck.setBounds (meterArea.getX(), 306, 96, 22);
+            const int left = meterArea.getX() + 100, right = meterArea.getRight() - 68;
+            const int w = (right - left) / 3;
+            for (std::size_t i = 0; i < customDelivery.size(); ++i)
+                customDelivery[i].setBounds (left + static_cast<int> (i) * w, 306, w - 4, 22);
+        }
+        else
+            deliveryCheck.setBounds (meterArea.getX(), 306, 140, 22);
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
 

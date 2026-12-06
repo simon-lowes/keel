@@ -934,12 +934,15 @@ namespace
             << "to the drum loop above, metered with Keel's own BS.1770 meter. *Streaming master*: 8 dB into Clear, ceiling −1 dB, and the same into a −2 dB ceiling. "
             << "*Broadcast master*: Clear with a −2 dB ceiling, the loop's level set so the input reads −24 LUFS. A spec passes "
             << "when integrated loudness is inside its window and true peak is at or under its limit, both as displayed (0.1 dB). "
-            << "Spotify reports loudness (it normalises) and only checks true peak.\n\n"
+            << "Spotify reports loudness (it normalises) and only checks true peak. *Custom* is the check's user-set choice "
+            << "(`delivery::custom`), here set to an example client spec of −12 LUFS ±0.5 LU and −1 dBTP.\n\n"
             << "| Master | Integrated | True peak |";
-        for (const auto& spec : keel::delivery::specs)
+        std::vector<keel::DeliverySpec> checked (keel::delivery::specs.begin(), keel::delivery::specs.end());
+        checked.push_back (keel::delivery::custom (-12.0, 0.5, -1.0));
+        for (const auto& spec : checked)
             out << " " << spec.name << " |";
         out << "\n|---|---|---|";
-        for (std::size_t i = 0; i < keel::delivery::specs.size(); ++i)
+        for (std::size_t i = 0; i < checked.size(); ++i)
             out << "---|";
         out << "\n";
 
@@ -958,7 +961,7 @@ namespace
             const auto [lufs, tp] = meterOf (output);
             out << "| " << name << " | " << fixed (lufs, 1) << " LUFS | " << fixed (tp, 1) << " dBTP |";
             std::vector<bool> passes;
-            for (const auto& spec : keel::delivery::specs)
+            for (const auto& spec : checked)
             {
                 const auto v = keel::delivery::check (spec, lufs, tp);
                 passes.push_back (v.complies());
@@ -979,7 +982,8 @@ namespace
             const auto s = styleSettings ("Clear");
             auto input = dry;
             scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
-            row ("Streaming master", processAligned (s, input, sampleRate));
+            const auto passes = row ("Streaming master", processAligned (s, input, sampleRate));
+            check (passes[5], "streaming master meets the example Custom spec (-12 LUFS +-0.5 LU, -1 dBTP)");
         }
         {
             // The same drive into a −2 dB ceiling: what Spotify asks of masters louder than −14 LUFS.
@@ -998,6 +1002,7 @@ namespace
             const auto passes = row ("Broadcast master", processAligned (s, input, sampleRate));
             check (passes[0] && passes[1] && passes[2], "broadcast master meets EBU R 128 and both ATSC A/85 checks");
             check (passes[4], "broadcast master meets ARIB TR-B32");
+            check (! passes[5], "broadcast master fails the example Custom spec (12 LU quiet)");
         }
         out << "\n";
     }
