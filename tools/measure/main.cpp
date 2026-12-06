@@ -3,6 +3,7 @@
 // guarantee fails, so CI can't publish a broken report.
 //
 //   keel_measure [output.md] [quick]
+//   keel_measure --audio=DIR   (writes WAV pairs for tools/measure/visqol_section.py)
 
 #include "DcFilter.h"
 #include "DeliverySpec.h"
@@ -18,10 +19,14 @@
 #include <cstdio>
 #include <chrono>
 #include <ctime>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <algorithm>
+#include <vector>
 
 namespace
 {
@@ -1175,12 +1180,135 @@ namespace
         }
         out << "\n";
     }
+
+    //==========================================================================
+    /** Writes `buffer` as a 32-bit float WAV (little-endian hosts, as every CI runner is). */
+    bool writeWav (const std::string& file, const Buffer& buffer, double sampleRate)
+    {
+        std::ofstream wav (file, std::ios::binary);
+        auto u32 = [&wav] (std::uint32_t v) { wav.write (reinterpret_cast<const char*> (&v), 4); };
+        auto u16 = [&wav] (std::uint16_t v) { wav.write (reinterpret_cast<const char*> (&v), 2); };
+        const auto channels = static_cast<std::uint16_t> (buffer.size());
+        const auto frames = static_cast<std::uint32_t> (buffer[0].size());
+        const std::uint32_t dataBytes = frames * channels * 4u;
+        const auto rate = static_cast<std::uint32_t> (sampleRate);
+
+        wav.write ("RIFF", 4);
+        u32 (36u + dataBytes);
+        wav.write ("WAVEfmt ", 8);
+        u32 (16u);
+        u16 (3u); // IEEE float
+        u16 (channels);
+        u32 (rate);
+        u32 (rate * channels * 4u);
+        u16 (static_cast<std::uint16_t> (channels * 4u));
+        u16 (32u);
+        wav.write ("data", 4);
+        u32 (dataBytes);
+        for (std::uint32_t n = 0; n < frames; ++n)
+            for (const auto& channel : buffer)
+                wav.write (reinterpret_cast<const char*> (&channel[n]), 4);
+        return static_cast<bool> (wav);
+    }
+
+    /** Renders reference/processed WAV pairs for an objective perceptual score
+        (tools/measure/visqol_section.py; ViSQOL audio mode, 48 kHz) and lists them in
+        `dir`/pairs.tsv as row, signal, reference, processed. The reference is the
+        input simply scaled to the ceiling; ViSQOL matches levels itself, so the score
+        is about what limiting changed, not how much louder it made the track. */
+    void renderListeningPairs (const std::string& dir)
+    {
+        std::filesystem::create_directories (dir);
+        std::ofstream list (dir + "/pairs.tsv");
+        const double sampleRate = 48000.0;
+        const int length = static_cast<int> (sampleRate * 8);
+
+        struct Row
+        {
+            std::string label;
+            std::string style;
+            double overDb;
+            bool finePeaks = false, tight = false, clipOnly = false, same = false;
+        };
+        const std::vector<Row> rows {
+            { "Reference against itself", "Clear", 0.0, false, false, false, true },
+            { "Hard clip at the ceiling, no limiter, 8 dB over", "Clear", 8.0, false, false, true },
+            { "Clear, 4 dB over", "Clear", 4.0 },
+            { "Clear, 8 dB over", "Clear", 8.0 },
+            { "Clear, 12 dB over", "Clear", 12.0 },
+            { "Dense, 8 dB over", "Dense", 8.0 },
+            { "Punch, 8 dB over", "Punch", 8.0 },
+            { "Steady Bass, 8 dB over", "Steady Bass", 8.0 },
+            { "Forward, 8 dB over", "Forward", 8.0 },
+            { "Wide, 8 dB over", "Wide", 8.0 },
+            { "Clear + Fine peaks, 8 dB over", "Clear", 8.0, true },
+            { "Clear + Tight true peak, 8 dB over", "Clear", 8.0, false, true },
+        };
+
+        int index = 0;
+        for (const char* signal : { "drum loop", "mix" })
+        {
+            const auto dry = std::string (signal) == "mix" ? keel::test::makeMix (2, length, sampleRate)
+                                                           : keel::test::makeDrumLoop (2, length, sampleRate);
+            for (const auto& row : rows)
+            {
+                auto s = styleSettings (row.style);
+                s.finePeaks = row.finePeaks;
+                s.tightTruePeak = row.tight;
+
+                auto reference = dry;
+                scale (reference, s.ceiling);
+                auto input = dry;
+                scale (input, s.ceiling * std::pow (10.0, row.overDb / 20.0));
+
+                Buffer output;
+                if (row.same)
+                    output = reference;
+                else if (row.clipOnly)
+                {
+                    output = input;
+                    for (auto& channel : output)
+                        for (auto& v : channel)
+                            v = std::clamp (v, -static_cast<float> (s.ceiling), static_cast<float> (s.ceiling));
+                }
+                else
+                {
+                    output = processAligned (s, input, sampleRate);
+                    check (keel::test::samplePeak (output) <= static_cast<float> (s.ceiling), "ceiling in listening pair " + row.label);
+                }
+                for (auto* b : { &reference, &output })
+                    for (auto& channel : *b)
+                        channel.resize (static_cast<std::size_t> (length - edgeSamples));
+
+                const std::string ref = "ref-" + std::to_string (index) + ".wav", deg = "out-" + std::to_string (index) + ".wav";
+                check (writeWav (dir + "/" + ref, reference, sampleRate) && writeWav (dir + "/" + deg, output, sampleRate), "writing " + ref);
+                list << row.label << '\t' << signal << '\t' << ref << '\t' << deg << '\n';
+                ++index;
+            }
+        }
+    }
 }
 
 int main (int argc, char** argv)
 {
-    const std::string path = argc > 1 ? argv[1] : "";
-    const bool quick = argc > 2 && std::string (argv[2]) == "quick";
+    std::vector<std::string> args;
+    std::string audioDir;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string a (argv[i]);
+        if (a.rfind ("--audio=", 0) == 0)
+            audioDir = a.substr (8);
+        else
+            args.push_back (a);
+    }
+    const std::string path = args.size() > 0 ? args[0] : "";
+    const bool quick = args.size() > 1 && args[1] == "quick";
+
+    if (! audioDir.empty())
+    {
+        renderListeningPairs (audioDir);
+        return failed ? 1 : 0;
+    }
 
     char date[32];
     const std::time_t now = std::time (nullptr);

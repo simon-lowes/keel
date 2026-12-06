@@ -9,6 +9,8 @@ GPL.
 | [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions) | 7adee3a | MIT | CLAP format |
 | [Catch2](https://github.com/catchorg/Catch2) | 3.9.1 | BSL-1.0 | Tests only, not shipped |
 | [pluginval](https://github.com/Tracktion/pluginval) | 1.0.4 | GPL-3.0 | CI test tool only, never shipped |
+| [visqol-python](https://github.com/talker93/visqol-python) (port of [Google ViSQOL](https://github.com/google/visqol), with its audio-mode SVR model) | 3.8.0 | Apache-2.0 | Measurement report only (objective perceptual score), installed in CI, never shipped |
+| [libsvm-official](https://github.com/cjlin1/libsvm), [NumPy](https://numpy.org), [SciPy](https://scipy.org), [soundfile](https://github.com/bastibe/python-soundfile), [Numba](https://numba.pydata.org) and llvmlite | as pip resolves for visqol-python 3.8.0 | BSD-2/3-Clause; llvmlite also Apache-2.0 with LLVM exception (soundfile's bundled libsndfile is LGPL-2.1, loaded dynamically) | ViSQOL's dependencies, measurement report only, never shipped |
 
 Algorithms implemented from public literature (no code copied):
 
