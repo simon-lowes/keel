@@ -43,6 +43,9 @@ namespace keel
                   { 1.0f, 0.0f, 40.0f, 50.0f, 0.0f, 100.0f, 100.0f, 0.0f, 0.0f, 0.0f, 100.0f, 100.0f, 50.0f, 10.0f }),
             make ("Wide", "Keeps a wide mix wide: channels limit more independently while bass stays linked.",
                   { 1.5f, 0.0f, 60.0f, 50.0f, 10.0f, 100.0f, 100.0f, 0.0f, 0.0f, 0.0f, 50.0f, 60.0f, 0.0f, 30.0f }),
+            // Appended (2026-12-06): earlier styles keep their place and sound.
+            make ("Rounded", "For drum-led mixes: a soft anti-aliased clipper rounds off the hits so the gain barely moves (sustained peaks get rounded too).",
+                  { 1.5f, 0.0f, 50.0f, 50.0f, 0.0f, 100.0f, 100.0f, 0.0f, 0.0f, 0.0f, 100.0f, 100.0f, 75.0f, 60.0f }),
         };
         return list;
     }

@@ -99,8 +99,12 @@ namespace
             name += ", tight";
         if (s.dcFilter)
             name += ", DC filter";
+        if (s.clipBalance > 0.0)
+            name += ", clipper " + fixed (100.0 * s.clipBalance, 0) + " % (knee " + fixed (100.0 * s.clipKnee, 0) + " %)";
         return name;
     }
+
+    LimiterChain::Settings styleSettings (const std::string& style);
 
     //==========================================================================
     void ceilingSection (double seconds)
@@ -158,6 +162,15 @@ namespace
             {
                 auto s = mode (os, tp);
                 s.dcFilter = true;
+                modes.push_back (s);
+            }
+        // The Rounded style (its clipper takes most of the peaks) at its own timing.
+        for (int os : { 1, 4, 32 })
+            for (int tp : { 0, 8 })
+            {
+                auto s = styleSettings ("Rounded");
+                s.oversampling = os;
+                s.truePeak = tp > 0;
                 modes.push_back (s);
             }
 
@@ -331,6 +344,7 @@ namespace
         else if (style == "Steady Bass") set (2.0, 5.0, 80.0, 0.6, 0.2, -6.0, 1.0, 1.0, 0.0, 0.3);
         else if (style == "Forward")     set (1.0, 0.0, 40.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.5, 0.1);
         else if (style == "Wide")        set (1.5, 0.0, 60.0, 0.5, 0.1, 0.0, 0.5, 0.6, 0.0, 0.3);
+        else if (style == "Rounded")     set (1.5, 0.0, 50.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.75, 0.6);
         else                             set (1.5, 0.0, 50.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.3); // Clear
         return s;
     }
@@ -362,6 +376,30 @@ namespace
         for (auto& channel : buffer)
             for (auto& v : channel)
                 v = static_cast<float> (v * gain);
+    }
+
+    /** Loudness gained (LU) when `dry` is driven `overDb` into `style`, against `dry` simply scaled to the ceiling. */
+    double loudnessGained (const std::string& style, const Buffer& dry, double overDb, double sampleRate)
+    {
+        const auto s = styleSettings (style);
+        auto reference = dry;
+        scale (reference, s.ceiling);
+        auto input = dry;
+        scale (input, s.ceiling * std::pow (10.0, overDb / 20.0));
+        return keel::test::integratedLufs (processAligned (s, input, sampleRate), sampleRate) - keel::test::integratedLufs (reference, sampleRate);
+    }
+
+    /** The drive (dB over the ceiling, 0 to 16) at which `style` gains `target` LU on `dry`, by bisection
+        (loudness gained rises with drive), to within 0.005 dB. For comparing styles at equal loudness. */
+    double driveForLoudness (const std::string& style, const Buffer& dry, double target, double sampleRate)
+    {
+        double low = 0.0, high = 16.0;
+        while (high - low > 0.005)
+        {
+            const double middle = 0.5 * (low + high);
+            (loudnessGained (style, dry, middle, sampleRate) < target ? low : high) = middle;
+        }
+        return 0.5 * (low + high);
     }
 
     //==========================================================================
@@ -412,6 +450,25 @@ namespace
                 << fixed (r.difference, 1) << " dB | " << fixed (r.everything, 1) << " dB |\n";
         }
         out << "\n";
+
+        // Steady tones are where a clipper costs, so the clipper styles are shown too.
+        out << "The same tests through the styles whose clipper is on (Forward: half the peaks; Rounded: three quarters, "
+            << "soft knee):\n\n"
+            << "| Style, drive | SMPTE IMD | Twin-tone products | Twin-tone all other |\n|---|---|---|---|\n";
+        for (const char* style : { "Forward", "Rounded" })
+            for (double over : { 3.0, 6.0, 12.0 })
+            {
+                const auto c = styleSettings (style);
+                const double peak = c.ceiling * std::pow (10.0, over / 20.0);
+                auto smpte = keel::test::makeTwoTone (2, samples, sampleRate, 60.0, 0.8 * peak, 7000.0, 0.2 * peak);
+                smpte = processAligned (c, smpte, sampleRate);
+                auto twin = keel::test::makeTwoTone (2, samples, sampleRate, 19000.0, 0.5 * peak, 20000.0, 0.5 * peak);
+                twin = processAligned (c, twin, sampleRate);
+                const auto r = keel::test::twinToneImd (twin[0], sampleRate, 19000.0, 20000.0);
+                out << "| " << style << ", " << fixed (over, 0) << " dB over | " << fixed (keel::test::smpteImdDb (smpte[0], sampleRate, 60.0, 7000.0), 1)
+                    << " dB | " << fixed (r.difference, 1) << " dB | " << fixed (r.everything, 1) << " dB |\n";
+            }
+        out << "\n";
     }
 
     //==========================================================================
@@ -428,13 +485,14 @@ namespace
         const double sampleRate = 48000.0;
         const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
         const auto skip = static_cast<std::size_t> (sampleRate);
+        double clearGained = 0.0, clearEnvelope = 0.0;
 
         {
             auto reference = dry;
             scale (reference, styleSettings ("Clear").ceiling);
             out << "| Input, scaled to the ceiling | 0.0 LU | " << fixed (keel::test::crestFactorDb (reference, skip), 1) << " dB | 0.00 dB |\n";
         }
-        for (const char* style : { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide" })
+        for (const char* style : { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide", "Rounded" })
         {
             const auto s = styleSettings (style);
             auto reference = dry;
@@ -448,6 +506,27 @@ namespace
             out << "| " << style << " | " << fixed (gained, 1) << " LU | " << fixed (keel::test::crestFactorDb (output, skip), 1)
                 << " dB | " << fixed (envelope, 2) << " dB |\n";
             check (keel::test::samplePeak (output) <= static_cast<float> (s.ceiling), std::string ("ceiling in transient test, ") + style);
+            if (std::string (style) == "Clear")
+            {
+                clearGained = gained;
+                clearEnvelope = envelope;
+            }
+        }
+
+        // Rounded's clipper makes it louder at the same drive, so it is also compared at equal loudness.
+        {
+            const auto s = styleSettings ("Rounded");
+            const double over = driveForLoudness ("Rounded", dry, clearGained, sampleRate);
+            auto reference = dry;
+            scale (reference, s.ceiling);
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, over / 20.0));
+            const auto output = processAligned (s, input, sampleRate);
+            const double gained = keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate);
+            const double envelope = keel::test::envelopeErrorDb (input, output, sampleRate, skip);
+            out << "| Rounded at Clear's loudness gained (" << fixed (over, 1) << " dB over) | " << fixed (gained, 1) << " LU | "
+                << fixed (keel::test::crestFactorDb (output, skip), 1) << " dB | " << fixed (envelope, 2) << " dB |\n";
+            check (envelope < clearEnvelope, "Rounded keeps transients better than Clear at equal loudness");
         }
         out << "\n";
     }
@@ -494,7 +573,7 @@ namespace
             << "| Style | Drive | Readout | THD+N |\n|---|---|---|---|\n";
         const double sampleRate = 48000.0;
         const auto from = static_cast<std::size_t> (sampleRate);
-        for (const char* style : { "Clear", "Forward" })
+        for (const char* style : { "Clear", "Forward", "Rounded" })
         {
             const auto s = styleSettings (style);
             for (double over : { 3.0, 6.0, 12.0 })
@@ -530,7 +609,7 @@ namespace
                 << " LU | " << readingText (reading) << " |\n";
             check (reading < (factor == 1 ? -120.0 : -80.0), "distortion readout at zero gain reduction");
         }
-        for (const char* style : { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide" })
+        for (const char* style : { "Clear", "Dense", "Punch", "Steady Bass", "Forward", "Wide", "Rounded" })
         {
             const auto s = styleSettings (style);
             auto reference = dry;
@@ -933,6 +1012,7 @@ namespace
             s.dcFilter = true;
             row (modeName (s), s);
         }
+        row ("4× oversampling, true peak 8×, Rounded style (clipper takes most peaks)", styleSettings ("Rounded"));
         {
             // The plug-in's Distortion readout runs beside the chain, on the input and the master.
             keel::DistortionMeter meter;
@@ -1243,6 +1323,10 @@ namespace
             { "Wide, 8 dB over", "Wide", 8.0 },
             { "Clear + Fine peaks, 8 dB over", "Clear", 8.0, true },
             { "Clear + Tight true peak, 8 dB over", "Clear", 8.0, false, true },
+            { "Rounded, 8 dB over", "Rounded", 8.0 },
+            { "Rounded, 12 dB over", "Rounded", 12.0 },
+            // Drive found per signal so the loudness gained equals Clear's at 8 dB over.
+            { "Rounded at Clear's 8 dB loudness gained", "Rounded", -1.0 },
         };
 
         int index = 0;
@@ -1258,8 +1342,10 @@ namespace
 
                 auto reference = dry;
                 scale (reference, s.ceiling);
+                const double over = row.overDb >= 0.0 ? row.overDb
+                                                      : driveForLoudness (row.style, dry, loudnessGained ("Clear", dry, 8.0, sampleRate), sampleRate);
                 auto input = dry;
-                scale (input, s.ceiling * std::pow (10.0, row.overDb / 20.0));
+                scale (input, s.ceiling * std::pow (10.0, over / 20.0));
 
                 Buffer output;
                 if (row.same)

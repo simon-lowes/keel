@@ -64,6 +64,12 @@ Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up
 | 4× oversampling, true peak 8×, DC filter | −0.213 | 0 | −0.146 | 0 |
 | 32× oversampling, sample peak, DC filter | 0.000 | 0 | (0.68, not guaranteed) | n/a |
 | 32× oversampling, true peak 8×, DC filter | −0.213 | 0 | −0.134 | 0 |
+| No oversampling, sample peak, clipper 75 % (knee 60 %) | 0.000 | 0 | (6.66, not guaranteed) | n/a |
+| No oversampling, true peak 8×, clipper 75 % (knee 60 %) | −0.213 | 0 | −0.106 | 0 |
+| 4× oversampling, sample peak, clipper 75 % (knee 60 %) | 0.000 | 0 | (0.39, not guaranteed) | n/a |
+| 4× oversampling, true peak 8×, clipper 75 % (knee 60 %) | −0.213 | 0 | −0.137 | 0 |
+| 32× oversampling, sample peak, clipper 75 % (knee 60 %) | 0.000 | 0 | (1.62, not guaranteed) | n/a |
+| 32× oversampling, true peak 8×, clipper 75 % (knee 60 %) | −0.213 | 0 | −0.108 | 0 |
 
 ## Latency and null
 
@@ -118,6 +124,17 @@ Two-tone tests as Keel ships (Clear style, 4× oversampling, true peak 8×, ceil
 | 6 dB over | −91.5 dB | −103.3 dB | −48.7 dB |
 | 12 dB over | −91.5 dB | −103.3 dB | −48.7 dB |
 
+The same tests through the styles whose clipper is on (Forward: half the peaks; Rounded: three quarters, soft knee):
+
+| Style, drive | SMPTE IMD | Twin-tone products | Twin-tone all other |
+|---|---|---|---|
+| Forward, 3 dB over | −91.5 dB | −106.6 dB | −48.7 dB |
+| Forward, 6 dB over | −41.6 dB | −84.2 dB | −48.7 dB |
+| Forward, 12 dB over | −1.0 dB | −15.9 dB | −15.7 dB |
+| Rounded, 3 dB over | −22.0 dB | −40.8 dB | −38.7 dB |
+| Rounded, 6 dB over | −8.0 dB | −23.7 dB | −23.2 dB |
+| Rounded, 12 dB over | 0.4 dB | −13.9 dB | −13.5 dB |
+
 ## Transient preservation
 
 A drum-like loop (kick, snare, hats, sustained bass; 120 bpm, 48 kHz, 8 s) driven 8 dB into each style (4× oversampling, true peak 8×, ceiling −1 dB). *Loudness gained* is integrated loudness out minus the input's when the input is simply scaled to the same ceiling. *Crest factor* is peak over RMS (the input's is shown on the first line). *Envelope error* is how far the 1 ms level contour departs from the input's once the overall gain change is removed (a pure gain scores 0 dB; lower keeps transients more intact). Method: `tests/QualityMeasures.h`.
@@ -131,6 +148,8 @@ A drum-like loop (kick, snare, hats, sustained bass; 120 bpm, 48 kHz, 8 s) drive
 | Steady Bass | 3.5 LU | 11.2 dB | 2.18 dB |
 | Forward | 4.6 LU | 10.1 dB | 1.90 dB |
 | Wide | 4.2 LU | 10.5 dB | 2.08 dB |
+| Rounded | 5.1 LU | 9.7 dB | 1.50 dB |
+| Rounded at Clear's loudness gained (6.7 dB over) | 4.3 LU | 10.6 dB | 1.26 dB |
 
 ## Distortion readout
 
@@ -148,6 +167,9 @@ The plug-in shows what limiting costs beside what it gains: *Gained* (short-term
 | Forward | 3 dB over | −157.2 dB | −146.5 dB |
 | Forward | 6 dB over | −40.1 dB | −40.1 dB |
 | Forward | 12 dB over | −12.5 dB | −12.5 dB |
+| Rounded | 3 dB over | −29.4 dB | −29.4 dB |
+| Rounded | 6 dB over | −17.8 dB | −17.8 dB |
+| Rounded | 12 dB over | −10.4 dB | −10.5 dB |
 
 ### On the drum loop
 
@@ -163,6 +185,7 @@ The *Transient preservation* loop driven 8 dB into each style, readout over all 
 | Steady Bass | 3.5 LU | −22.9 dB |
 | Forward | 4.6 LU | −20.1 dB |
 | Wide | 4.2 LU | −20.5 dB |
+| Rounded | 5.1 LU | −20.7 dB |
 
 ## Fine peaks
 
@@ -319,6 +342,7 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 | 4× oversampling, true peak 16×, tight | 5.32 % |
 | 4× oversampling, true peak 16× | 4.53 % |
 | 4× oversampling, true peak 8×, DC filter | 3.21 % |
+| 4× oversampling, true peak 8×, Rounded style (clipper takes most peaks) | 5.70 % |
 | Distortion readout alone (plug-in meter, beside any mode) | 0.15 % |
 
 ## Objective perceptual score (ViSQOL)
@@ -339,5 +363,8 @@ ViSQOL v3 in audio mode (visqol-python 3.8.0, Apache-2.0) scores each processed 
 | Wide, 8 dB over | 4.26 | 4.40 |
 | Clear + Fine peaks, 8 dB over | 4.25 | 4.37 |
 | Clear + Tight true peak, 8 dB over | 4.27 | 4.37 |
+| Rounded, 8 dB over | 4.41 | 4.40 |
+| Rounded, 12 dB over | 4.16 | 4.03 |
+| Rounded at Clear's 8 dB loudness gained | 4.53 | 4.47 |
 
 Result: all checks passed.
