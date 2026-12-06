@@ -575,9 +575,9 @@ TEST_CASE ("Delivery check lists every spec in order, then Custom", "[plugin][de
 TEST_CASE ("Delivery check Custom: defaults, saved with the session, never changes the audio", "[plugin][delivery][state]")
 {
     keel::KeelProcessor plain, custom;
-    CHECK (value (plain, keel::ids::deliveryTarget) == -14.0f);
-    CHECK (value (plain, keel::ids::deliveryTolerance) == 1.0f);
-    CHECK (value (plain, keel::ids::deliveryPeak) == -1.0f);
+    CHECK_THAT (value (plain, keel::ids::deliveryTarget), WithinAbs (-14.0, 1.0e-5)); // a step snap can land an ulp off
+    CHECK_THAT (value (plain, keel::ids::deliveryTolerance), WithinAbs (1.0, 1.0e-5));
+    CHECK_THAT (value (plain, keel::ids::deliveryPeak), WithinAbs (-1.0, 1.0e-5));
 
     set (plain, keel::ids::input, 9.0f);
     set (custom, keel::ids::input, 9.0f);
@@ -591,9 +591,9 @@ TEST_CASE ("Delivery check Custom: defaults, saved with the session, never chang
     keel::KeelProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     CHECK (value (restored, keel::ids::deliveryCheck) == 6.0f);
-    CHECK (value (restored, keel::ids::deliveryTarget) == -16.0f);
-    CHECK (value (restored, keel::ids::deliveryTolerance) == 0.5f);
-    CHECK (value (restored, keel::ids::deliveryPeak) == -1.5f);
+    CHECK_THAT (value (restored, keel::ids::deliveryTarget), WithinAbs (-16.0, 1.0e-5));
+    CHECK_THAT (value (restored, keel::ids::deliveryTolerance), WithinAbs (0.5, 1.0e-5));
+    CHECK_THAT (value (restored, keel::ids::deliveryPeak), WithinAbs (-1.5, 1.0e-5));
 
     prepare (plain);
     prepare (custom);

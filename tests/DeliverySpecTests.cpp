@@ -249,6 +249,11 @@ TEST_CASE ("Delivery check: Custom reads float controls as displayed", "[engine]
     CHECK (check (s, -14.5, -0.7).complies());
     CHECK (check (s, -14.1, -0.7).complies());
 
+    // A step-snapped parameter can arrive an ulp off (-0.99999994f): same spec.
+    const auto snapped = custom (-14.0f, 1.0f, std::nextafter (-1.0f, 0.0f));
+    CHECK (snapped.truePeakLimitDb == -1.0);
+    CHECK (check (snapped, -14.0, -1.0).complies());
+
     // Tolerance 0: only the target itself, as displayed.
     const auto exact = custom (-14.0, 0.0, -1.0);
     CHECK (check (exact, -14.04, -1.0).complies());
