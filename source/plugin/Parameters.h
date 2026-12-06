@@ -48,4 +48,8 @@ namespace keel::ids
 
     // Delivery check: meters the master against a published spec. Never changes the audio.
     inline constexpr const char* deliveryCheck = "deliveryCheck";
+    // Delivery check's Custom choice: target loudness, tolerance either side, true-peak limit.
+    inline constexpr const char* deliveryTarget = "deliveryTarget";
+    inline constexpr const char* deliveryTolerance = "deliveryTolerance";
+    inline constexpr const char* deliveryPeak = "deliveryPeak";
 } // namespace keel::ids

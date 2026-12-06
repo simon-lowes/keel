@@ -210,3 +210,84 @@ TEST_CASE ("Delivery check on metered EBU Tech 3341 signals", "[engine][delivery
     CHECK_FALSE (check (spec ("Spotify"), meter.getIntegrated(), meter.getTruePeakDb()).truePeakOk);
     CHECK (check (spec ("EBU R 128"), meter.getIntegrated(), meter.getTruePeakDb()).truePeakOk);
 }
+
+TEST_CASE ("Delivery check: Custom takes a target, tolerance and true-peak limit", "[engine][delivery]")
+{
+    using keel::delivery::custom;
+
+    // A client's -16 LUFS ±0.5 LU at -1.5 dBTP.
+    const auto s = custom (-16.0, 0.5, -1.5);
+    CHECK (std::string_view (s.name) == "Custom");
+    CHECK (s.checksLoudness);
+    CHECK (s.referenceLufs == -16.0);
+    CHECK (s.lowestLufs == -16.5);
+    CHECK (s.highestLufs == -15.5);
+    CHECK (s.truePeakLimitDb == -1.5);
+    CHECK (s.louderLimitDb == -1.5);
+
+    CHECK (check (s, -16.0, -1.5).complies());
+    CHECK (check (s, -15.54, -1.5).complies());             // displays -15.5: the edge, inclusive
+    CHECK (check (s, -15.44, -2.0).loudness == Loudness::tooLoud); // displays -15.4
+    CHECK (check (s, -16.56, -2.0).loudness == Loudness::tooQuiet); // displays -16.6
+    CHECK_FALSE (check (s, -16.0, -1.44).truePeakOk);      // displays -1.4
+    CHECK (check (s, -16.0, -1.46).truePeakOk);            // displays -1.5
+
+    const auto v = check (s, -18.0, -3.0);
+    CHECK_THAT (v.offsetLu, WithinAbs (-2.0, 1.0e-12));
+}
+
+TEST_CASE ("Delivery check: Custom reads float controls as displayed", "[engine][delivery]")
+{
+    using keel::delivery::custom;
+
+    // Float parameters hand over -14.3f, 0.2f and -0.7f, not their decimal values.
+    const auto s = custom (-14.3f, 0.2f, -0.7f);
+    CHECK (s.referenceLufs == -14.3);
+    CHECK (s.lowestLufs == -14.5);
+    CHECK (s.highestLufs == -14.1);
+    CHECK (s.truePeakLimitDb == -0.7);
+    CHECK (check (s, -14.5, -0.7).complies());
+    CHECK (check (s, -14.1, -0.7).complies());
+
+    // A step-snapped parameter can arrive an ulp off (-0.99999994f): same spec.
+    const auto snapped = custom (-14.0f, 1.0f, std::nextafter (-1.0f, 0.0f));
+    CHECK (snapped.truePeakLimitDb == -1.0);
+    CHECK (check (snapped, -14.0, -1.0).complies());
+
+    // Tolerance 0: only the target itself, as displayed.
+    const auto exact = custom (-14.0, 0.0, -1.0);
+    CHECK (check (exact, -14.04, -1.0).complies());
+    CHECK (check (exact, -13.96, -1.0).complies());
+    CHECK (check (exact, -14.06, -1.0).loudness == Loudness::tooQuiet);
+    CHECK (check (exact, -13.94, -1.0).loudness == Loudness::tooLoud);
+}
+
+TEST_CASE ("Delivery check: Custom clamps to its controls' ranges", "[engine][delivery]")
+{
+    using namespace keel::delivery;
+
+    const auto low = custom (-60.0, -3.0, -20.0);
+    CHECK (low.referenceLufs == customLowestTarget);
+    CHECK (low.lowestLufs == customLowestTarget);
+    CHECK (low.highestLufs == customLowestTarget);
+    CHECK (low.truePeakLimitDb == customLowestPeak);
+
+    const auto high = custom (0.0, 9.0, 3.0);
+    CHECK (high.referenceLufs == customHighestTarget);
+    CHECK (high.highestLufs == customHighestTarget + customHighestTolerance);
+    CHECK (high.truePeakLimitDb == customHighestPeak);
+}
+
+TEST_CASE ("Delivery check: Custom set to a published spec's figures agrees with it", "[engine][delivery]")
+{
+    const auto asR128 = keel::delivery::custom (-23.0, 1.0, -1.0);
+    const auto& r128 = spec ("EBU R 128");
+    for (double lufs = -26.0; lufs <= -20.0; lufs += 0.05)
+        for (double peak = -2.0; peak <= 0.0; peak += 0.05)
+        {
+            const auto a = check (asR128, lufs, peak), b = check (r128, lufs, peak);
+            REQUIRE (a.complies() == b.complies());
+            REQUIRE (a.loudness == b.loudness);
+            REQUIRE (a.truePeakOk == b.truePeakOk);
+        }
+}

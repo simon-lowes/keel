@@ -552,14 +552,17 @@ TEST_CASE ("Delivery check is saved with the session", "[plugin][delivery][state
     CHECK (value (restored, keel::ids::deliveryCheck) == 1.0f);
 }
 
-TEST_CASE ("Delivery check lists every spec in order, TR-B32 appended last", "[plugin][delivery][state]")
+TEST_CASE ("Delivery check lists every spec in order, then Custom", "[plugin][delivery][state]")
 {
     keel::KeelProcessor processor;
     auto* choice = dynamic_cast<juce::AudioParameterChoice*> (processor.parameters.getParameter (keel::ids::deliveryCheck));
     REQUIRE (choice != nullptr);
-    REQUIRE (choice->choices.size() == static_cast<int> (keel::delivery::specs.size()) + 1);
+    REQUIRE (choice->choices.size() == static_cast<int> (keel::delivery::specs.size()) + 2);
+    CHECK (choice->choices[0] == "No check");
+    CHECK (choice->choices[1] == "EBU R 128");
     CHECK (choice->choices[4] == "Spotify");
     CHECK (choice->choices[5] == "ARIB TR-B32");
+    CHECK (choice->choices[6] == "Custom");
 
     set (processor, keel::ids::deliveryCheck, 5.0f);
     juce::MemoryBlock state;
@@ -567,4 +570,72 @@ TEST_CASE ("Delivery check lists every spec in order, TR-B32 appended last", "[p
     keel::KeelProcessor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     CHECK (value (restored, keel::ids::deliveryCheck) == 5.0f);
+}
+
+TEST_CASE ("Delivery check Custom: defaults, saved with the session, never changes the audio", "[plugin][delivery][state]")
+{
+    keel::KeelProcessor plain, custom;
+    CHECK_THAT (value (plain, keel::ids::deliveryTarget), WithinAbs (-14.0, 1.0e-5)); // a step snap can land an ulp off
+    CHECK_THAT (value (plain, keel::ids::deliveryTolerance), WithinAbs (1.0, 1.0e-5));
+    CHECK_THAT (value (plain, keel::ids::deliveryPeak), WithinAbs (-1.0, 1.0e-5));
+
+    set (plain, keel::ids::input, 9.0f);
+    set (custom, keel::ids::input, 9.0f);
+    set (custom, keel::ids::deliveryCheck, 6.0f); // Custom
+    set (custom, keel::ids::deliveryTarget, -16.0f);
+    set (custom, keel::ids::deliveryTolerance, 0.5f);
+    set (custom, keel::ids::deliveryPeak, -1.5f);
+
+    juce::MemoryBlock state;
+    custom.getStateInformation (state);
+    keel::KeelProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (value (restored, keel::ids::deliveryCheck) == 6.0f);
+    CHECK_THAT (value (restored, keel::ids::deliveryTarget), WithinAbs (-16.0, 1.0e-5));
+    CHECK_THAT (value (restored, keel::ids::deliveryTolerance), WithinAbs (0.5, 1.0e-5));
+    CHECK_THAT (value (restored, keel::ids::deliveryPeak), WithinAbs (-1.5, 1.0e-5));
+
+    prepare (plain);
+    prepare (custom);
+    juce::AudioBuffer<float> a (2, 512), b (2, 512);
+    juce::MidiBuffer midi;
+    juce::Random random (11);
+    for (int block = 0; block < 200; ++block)
+    {
+        for (int i = 0; i < 512; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float x = 0.5f * (random.nextFloat() * 2.0f - 1.0f);
+                a.setSample (ch, i, x);
+                b.setSample (ch, i, x);
+            }
+        plain.processBlock (a, midi);
+        custom.processBlock (b, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 512; ++i)
+                REQUIRE (a.getSample (ch, i) == b.getSample (ch, i));
+    }
+}
+
+TEST_CASE ("Delivery check Custom: its controls appear only when Custom is chosen", "[plugin][delivery][editor]")
+{
+    keel::KeelProcessor processor;
+    prepare (processor);
+    keel::KeelEditor editor (processor);
+    auto* target = editor.controlFor (keel::ids::deliveryTarget);
+    REQUIRE (target != nullptr);
+    REQUIRE (editor.controlFor (keel::ids::deliveryTolerance) != nullptr);
+    REQUIRE (editor.controlFor (keel::ids::deliveryPeak) != nullptr);
+    CHECK_FALSE (target->isVisible());
+
+    set (processor, keel::ids::deliveryCheck, 6.0f);
+    editor.refresh();
+    CHECK (target->isVisible());
+    CHECK (editor.controlFor (keel::ids::deliveryPeak)->isVisible());
+    CHECK (target->getWidth() > 40);
+    CHECK_FALSE (keel::KeelEditor::explanationFor (keel::ids::deliveryTolerance).isEmpty());
+
+    set (processor, keel::ids::deliveryCheck, 1.0f);
+    editor.refresh();
+    CHECK_FALSE (target->isVisible());
 }

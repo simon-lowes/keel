@@ -87,6 +87,21 @@ Elephant's lasting lesson is that engineers want to shape a limiter's transient 
 
 The biggest open risks are empirical, not legal. The no-overshoot proof for box-after-min smoothing is unpublished. There is no public quantitative work on LF hold versus THD, and none on fast-plus-slow limiter architectures. The forums where current user opinion lives (Gearspace, Reddit) couldn't be sampled. The first engineering milestone should therefore be the measurement harness itself. It turns the unverified design claims into tests, and it produces the published figures that become the product's main differentiator.
 
+## Update, 2026-12-06: newer limiters
+
+A research pass (web only, public pages and reviews) on limiters not covered
+above:
+
+- **Softube Limit Pro / Limit Go** (announced 7 October 2026; Pro $149, Go $99): VST, VST3, AU and AAX, no CLAP; mono and stereo only; true-peak limiting with linear-phase oversampling, factor unpublished; three peak-suppression methods, frequency-adaptive release and a low-frequency protection mode in Pro; LUFS, true peak, a "loudness loss" readout and distortion metering, Gain Match and delta. No loudness targets or external side-chain are listed ([Production Expert](https://www.production-expert.com/production-expert-1/softube-releases-limit-pro-and-limit-go-limiter-plugins); [Rekkerd](https://rekkerd.org/softube-launches-limit-pro-and-limit-go-limiter-effect-plugins/); [Plugin Boutique](https://www.pluginboutique.com/products/17985-Limit-Pro)).
+- **Leapwing LimitOne** (September 2024, $249): hybrid frequency- and time-domain limiter whose one control moves from limiting to clipping; VST3, AU, AAX, no CLAP; oversampling, true peak and latency unpublished ([SOS](https://www.soundonsound.com/news/leapwing-audio-introduce-limitone); [KVR](https://www.kvraudio.com/news/61742)).
+- **CEDAR APEX** (2 December 2025, £199 + VAT): adaptive spectral limiter with separate low- and high-frequency timing (Temporal LF/HF) and a variable link; VST3, AU, AAX, no CLAP; true peak through optional oversampling. A Studio Magazin review CEDAR republishes measured 4,832 samples of latency (about 0.1 s at 48 kHz) and about five times Pro-L 2's CPU at 96 kHz ([CEDAR](https://cedaraudio.com/plugins/apex); [review](https://cedaraudio.com/news/apex-adaptive-limiter-review-sound-magazin-germany)).
+- **FabFilter:** still no Pro-L 3; 2026 brought Pro-C 3 and bug fixes. Pro-L 2's loudness panel takes a typed-in custom target in LUFS, with no tolerance or true-peak field: the manual tells users to set the output ceiling themselves ([manual](https://www.fabfilter.com/help/pro-l/using/loudnessmetering)).
+- **Uni-L** 1.0.1 (July 2026) fixed CPU and stability only; no Ozone 13 or Limitless update was found.
+
+None of the three newcomers publishes THD, aliasing or overshoot figures, and
+none offers CLAP. The new idea worth a row is Limit Pro's distortion and
+"loudness loss" metering.
+
 ## Update, 2026-12-04: delivery specs
 
 ATSC published a revised A/85 on 8 July 2026. Content without a prior arrangement should still target −24 LKFS with about ±2 dB measurement tolerance and keep true peak below −2 dBTP (Annex I.7, Table M.1). New is Annex L for streaming: "a single Target Loudness between –23 to –27 LKFS is recommended" ([A/85:2026](https://www.atsc.org/wp-content/uploads/2026/07/A85-2026-07.pdf)). Long-form loudness there is measured with dialogue gating; Keel's meter measures the whole programme. EBU R 128 is still the November 2023 v5.0: −23.0 LUFS, ±1.0 LU where the target can't be met exactly, true peak not above −1 dBTP; streaming guidance sits in R 128 s2 ([R 128 v5.0](https://tech-qual.ebu.ch/files/live/sites/tech/files/shared/r/r128v5_0.pdf)). ARIB TR-B32 reached v1.7 in September 2026, adding practice outside television broadcasting, but its public overview and sample give no figures ([ARIB](https://arib.or.jp/english/std_tr/broadcasting/desc/tr-b32.html)). ITU-R Report BS.2434-0 (10/2018) does: TR-B32 targets −24 LKFS ±1 LKFS with a −1 dBTP maximum true peak, for production, exchange, distribution and emission (Tables 1–2, §4.2; [ITU-R BS.2434](https://www.itu.int/dms_pub/itu-r/opb/rep/R-REP-BS.2434-2018-PDF-E.pdf)). That predates v1.7, so the figures await a check against ARIB's own text. These back Keel's Delivery Check (`source/engine/DeliverySpec.h`).
