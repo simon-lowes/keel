@@ -52,4 +52,8 @@ namespace keel::ids
     inline constexpr const char* deliveryTarget = "deliveryTarget";
     inline constexpr const char* deliveryTolerance = "deliveryTolerance";
     inline constexpr const char* deliveryPeak = "deliveryPeak";
+
+    // How far ahead the peak stage looks, and so the latency. Defaults to the full
+    // 5 ms Keel always used; not part of any style, so choosing a style keeps it.
+    inline constexpr const char* lookahead = "lookahead";
 } // namespace keel::ids

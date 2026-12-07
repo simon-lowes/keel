@@ -16,7 +16,8 @@ add_executable(keel_tests
     FinePeaksTests.cpp
     DeliverySpecTests.cpp
     DcFilterTests.cpp
-    DistortionMeterTests.cpp)
+    DistortionMeterTests.cpp
+    LookaheadTests.cpp)
 
 target_link_libraries(keel_tests PRIVATE keel_engine Catch2::Catch2WithMain)
 target_include_directories(keel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

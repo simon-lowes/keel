@@ -99,6 +99,12 @@ public:
     void prepare (double sampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds, double maxStepRadians = 3.141592653589793);
     void reset() noexcept;
 
+    /** Shortens the look-ahead, and so the latency, to lookaheadSeconds (at least one
+        sample, at most what prepare() was given; prepare() leaves it at the most).
+        A shorter look-ahead also caps the attack, as above. Resets, so call it only
+        when the latency is allowed to change. Allocates nothing. */
+    void setLookahead (double lookaheadSeconds) noexcept;
+
     void setSettings (const Settings& newSettings) noexcept;
 
     /** Processes in place. Channel count must match prepare(). */
@@ -166,6 +172,7 @@ private:
     };
 
     void applySettings() noexcept;
+    void sizeForDelay() noexcept;
     void analyseBass (float linkedPeak, double mono) noexcept;
     std::size_t lowEndHold() const noexcept;
     double bassShare() const noexcept;
@@ -173,7 +180,7 @@ private:
 
     double sampleRate = 44100.0;
     int channelCount = 0;
-    int delaySamples = 1;
+    int delaySamples = 1, maxDelaySamples = 1;
     std::size_t maxHoldSamples = 0, maxBoxLength = 1;
 
     Settings settings;

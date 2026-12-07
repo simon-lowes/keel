@@ -13,6 +13,7 @@ namespace
     const juce::ParameterID inputId { ids::input, 1 };
     const juce::ParameterID ceilingId { ids::ceiling, 1 };
     const juce::ParameterID attackId { ids::attack, 1 };
+    const juce::ParameterID lookaheadId { ids::lookahead, 1 };
     const juce::ParameterID holdId { ids::hold, 1 };
     const juce::ParameterID releaseId { ids::release, 1 };
     const juce::ParameterID oversamplingId { ids::oversampling, 1 };
@@ -177,6 +178,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
                                          juce::NormalisableRange<float> { static_cast<float> (delivery::customLowestPeak),
                                                                           static_cast<float> (delivery::customHighestPeak), 0.1f },
                                          -1.0f, Attributes().withLabel ("dBTP")));
+
+    // Look-ahead (and so latency). 5 ms, the most, is how Keel always played, so it's
+    // the default and what sessions saved before this parameter load as. Shorter cuts
+    // latency and starts the gain moving later before each peak; an attack longer than
+    // it is shortened to fit.
+    layout.add (std::make_unique<Float> (lookaheadId, "Lookahead", skewedRange (0.1f, static_cast<float> (1000.0 * lookaheadSeconds), 1.5f),
+                                         static_cast<float> (1000.0 * lookaheadSeconds), Attributes().withLabel ("ms")));
     return layout;
 }
 
@@ -217,8 +225,9 @@ KeelProcessor::KeelProcessor()
     finePeaksParam = parameters.getRawParameterValue (finePeaksId.getParamID());
     tightTruePeakParam = parameters.getRawParameterValue (tightTruePeakId.getParamID());
     dcFilterParam = parameters.getRawParameterValue (dcFilterId.getParamID());
+    lookaheadParam = parameters.getRawParameterValue (lookaheadId.getParamID());
 
-    // Latency changes (oversampling, true peak) are reported from the message thread.
+    // Latency changes (oversampling, true peak, look-ahead) are reported from the message thread.
     startTimerHz (10);
 }
 
@@ -254,6 +263,9 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.finePeaks = finePeaksParam->load() > 0.5f;
     settings.tightTruePeak = tightTruePeakParam->load() > 0.5f;
     settings.dcFilter = dcFilterParam->load() > 0.5f;
+    // At the top of the range, the full look-ahead prepare() was given, exactly as before.
+    const double lookaheadMs = lookaheadParam->load();
+    settings.lookaheadSeconds = lookaheadMs >= 1000.0 * lookaheadSeconds - 1.0e-3 ? 0.0 : lookaheadMs / 1000.0;
     return settings;
 }
 
@@ -304,6 +316,7 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
             candidate.oversampling = factor;
             candidate.truePeak = grid != 0;
             candidate.truePeakFactor = grid == 0 ? 8 : grid;
+            candidate.lookaheadSeconds = 0.0; // the longest
             maxLatency = juce::jmax (maxLatency, limiter.latencyFor (candidate));
         }
     listen.prepare (sampleRate, channels, maxBlock, maxLatency);
@@ -323,7 +336,7 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
-    // Changing oversampling or true peak allocates nothing; the new latency is
+    // Changing oversampling, true peak or look-ahead allocates nothing; the new latency is
     // reported to the host from the timer.
     limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();

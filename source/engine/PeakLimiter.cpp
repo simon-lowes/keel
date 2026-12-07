@@ -153,22 +153,18 @@ void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookahe
 
     sampleRate = newSampleRate;
     channelCount = std::max (numChannels, 1);
-    delaySamples = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
+    maxDelaySamples = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
+    delaySamples = maxDelaySamples;
     maxHoldSamples = static_cast<std::size_t> (std::max (0.0, std::ceil (maxHoldSeconds * sampleRate)));
 
-    // Each box at most (D + 2) / 2 long, so any two together span at most D + 1.
-    maxBoxLength = static_cast<std::size_t> ((delaySamples + 2) / 2);
-
-    const std::size_t maxWindow = static_cast<std::size_t> (delaySamples) + 1 + maxHoldSamples;
+    // Sized for the longest look-ahead; setLookahead() only ever uses less.
+    const std::size_t maxWindow = static_cast<std::size_t> (maxDelaySamples) + 1 + maxHoldSamples;
+    const auto longestBox = static_cast<std::size_t> ((maxDelaySamples + 2) / 2);
     chains.resize (static_cast<std::size_t> (channelCount));
     for (auto& chain : chains)
-        chain.prepare (maxWindow, maxBoxLength);
-
-    // Back at full link, the first chain may take over once nothing in any
-    // window or box predates the switch.
-    resyncSamples = maxWindow + 2 * maxBoxLength + 1;
-
-    delay.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (delaySamples), 0.0f));
+        chain.prepare (maxWindow, longestBox);
+    delay.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (maxDelaySamples), 0.0f));
+    sizeForDelay();
 
     bassFilter1.setCutoff (bassCutoffHz, sampleRate);
     bassFilter2.setCutoff (bassCutoffHz, sampleRate);
@@ -177,6 +173,25 @@ void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookahe
     // Anything slower than the longest hold can't be bridged anyway.
     maxBassPeriod = std::max<std::size_t> (maxHoldSamples, 1);
 
+    applySettings();
+    reset();
+}
+
+void PeakLimiter::sizeForDelay() noexcept
+{
+    // Each box at most (D + 2) / 2 long, so any two together span at most D + 1.
+    maxBoxLength = static_cast<std::size_t> ((delaySamples + 2) / 2);
+
+    // Back at full link, the first chain may take over once nothing in any
+    // window or box predates the switch.
+    const std::size_t window = static_cast<std::size_t> (delaySamples) + 1 + maxHoldSamples;
+    resyncSamples = window + 2 * maxBoxLength + 1;
+}
+
+void PeakLimiter::setLookahead (double lookaheadSeconds) noexcept
+{
+    delaySamples = std::clamp (static_cast<int> (std::lround (lookaheadSeconds * sampleRate)), 1, maxDelaySamples);
+    sizeForDelay();
     applySettings();
     reset();
 }

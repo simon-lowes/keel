@@ -150,8 +150,9 @@ TEST_CASE ("LimiterChain holds the true-peak ceiling over a long random run", "[
         s.clipOrder = 1 + static_cast<int> (random() % 2);
         s.finePeaks = unit (random) < 0.5;
         s.tightTruePeak = unit (random) < 0.5;
+        s.lookaheadSeconds = unit (random) < 0.5 ? 0.0 : 0.0001 + 0.01 * unit (random); // shortened, or clamped to the prepared length
         chain.setSettings (s);
-        CAPTURE (run, sampleRate, s.oversampling, s.truePeakFactor, s.ceiling, s.clipBalance, s.clipKnee, s.clipOrder, s.finePeaks, s.tightTruePeak);
+        CAPTURE (run, sampleRate, s.oversampling, s.truePeakFactor, s.ceiling, s.clipBalance, s.clipKnee, s.clipOrder, s.finePeaks, s.tightTruePeak, s.lookaheadSeconds);
 
         auto buffer = keel::test::makeTorture (2, static_cast<int> (sampleRate * 2), sampleRate, random);
         keel::test::appendSilence (buffer, 8000);
