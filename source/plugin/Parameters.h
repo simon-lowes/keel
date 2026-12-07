@@ -56,4 +56,9 @@ namespace keel::ids
     // How far ahead the peak stage looks, and so the latency. Defaults to the full
     // 5 ms Keel always used; not part of any style, so choosing a style keeps it.
     inline constexpr const char* lookahead = "lookahead";
+
+    // External key: the limiter also listens to the side-chain input, scaled by
+    // Key Gain (LimiterChain). Off by default; not part of any style.
+    inline constexpr const char* keyInput = "keyInput";
+    inline constexpr const char* keyGain = "keyGain";
 } // namespace keel::ids

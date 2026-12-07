@@ -38,6 +38,12 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     dither.prepare (sampleRate);
     clipper.prepare (channelCount);
     oversampler.prepare (channelCount, maxBlock, maxOversampling);
+    keyOversampler.prepare (channelCount, maxBlock, maxOversampling);
+    keyLevel.assign (static_cast<std::size_t> (maxBlock), 0.0f);
+    keyLimit.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 1.0f);
+    slowGains.assign (static_cast<std::size_t> (maxBlock), 1.0);
+    keyScaled.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (maxBlock), 0.0f));
+    keyRunning = false;
 
     for (int i = 0; i < static_cast<int> (peakStages.size()); ++i)
     {
@@ -60,6 +66,8 @@ void LimiterChain::reset() noexcept
     slowStage.reset();
     clipper.reset();
     oversampler.reset();
+    keyOversampler.reset();
+    keyRunning = false;
     for (auto& s : peakStages)
         s.reset();
     for (auto& s : safetyStages)
@@ -100,6 +108,7 @@ void LimiterChain::applySettings (bool structural) noexcept
     if (structural)
     {
         oversampler.setFactor (settings.oversampling);
+        keyOversampler.setFactor (settings.oversampling);
         const int index = factorIndex (settings.oversampling);
         peak = &peakStages[static_cast<std::size_t> (index)];
         // A whole number of base-rate samples at every factor, as in prepare().
@@ -199,9 +208,23 @@ int LimiterChain::getLatencySamples() const noexcept
 
 void LimiterChain::process (float* const* channels, int numChannels, int numSamples) noexcept
 {
+    process (channels, numChannels, numSamples, nullptr, 0);
+}
+
+void LimiterChain::process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept
+{
     const int used = std::min (numChannels, channelCount);
     float* pointers[16];
     const int pointerCount = std::min (used, 16);
+
+    const int keyUsed = key != nullptr ? std::min ({ keyChannels, channelCount, 16 }) : 0;
+    const bool keyed = keyUsed > 0;
+    // A key that starts (again) starts its filters from silence, not stale state.
+    if (keyed && ! keyRunning)
+        keyOversampler.reset();
+    keyRunning = keyed;
+    const float keyGain = static_cast<float> (std::max (0.0, settings.keyGain));
+    const float* keyPointers[16];
 
     for (int start = 0; start < numSamples; start += maxBlock)
     {
@@ -210,21 +233,75 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
             pointers[ch] = channels[ch] + start;
 
         dcFilter.process (pointers, pointerCount, count);
-        slowStage.process (pointers, pointerCount, count);
+
+        if (keyed)
+        {
+            // The slow stage reads the key at the base rate, beside the audio,
+            // and the key is turned down with the audio, so the fast stage sees
+            // the key as it sees the audio: after the ride.
+            for (int ch = 0; ch < keyUsed; ++ch)
+            {
+                const float* in = key[ch] + start;
+                float* scaled = keyScaled[static_cast<std::size_t> (ch)].data();
+                for (int i = 0; i < count; ++i)
+                    scaled[i] = in[i] * keyGain;
+                keyPointers[ch] = scaled;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                float level = 0.0f;
+                for (int ch = 0; ch < keyUsed; ++ch)
+                    level = std::max (level, std::abs (keyPointers[ch][i]));
+                keyLevel[static_cast<std::size_t> (i)] = level;
+            }
+            slowStage.process (pointers, pointerCount, count, keyLevel.data(), slowGains.data());
+            for (int ch = 0; ch < keyUsed; ++ch)
+            {
+                float* scaled = keyScaled[static_cast<std::size_t> (ch)].data();
+                for (int i = 0; i < count; ++i)
+                    if (slowGains[static_cast<std::size_t> (i)] != 1.0)
+                        scaled[i] = static_cast<float> (scaled[i] * slowGains[static_cast<std::size_t> (i)]);
+            }
+        }
+        else
+        {
+            slowStage.process (pointers, pointerCount, count);
+        }
+
+        // The fast stage reads the key at its own rate, through the same
+        // oversampling filters as the audio, so the two stay lined up.
+        const float* limit = nullptr;
+        if (keyed)
+        {
+            const int factor = settings.oversampling;
+            const int topCount = count * factor;
+            const float* const* keyTop = keyPointers;
+            if (factor > 1)
+                keyTop = keyOversampler.upsample (keyPointers, keyUsed, count);
+            const float target = peak->getCeiling();
+            for (int j = 0; j < topCount; ++j)
+            {
+                float level = 0.0f;
+                for (int ch = 0; ch < keyUsed; ++ch)
+                    level = std::max (level, std::abs (keyTop[ch][j]));
+                keyLimit[static_cast<std::size_t> (j)] = level > target ? target / level : 1.0f;
+            }
+            limit = keyLimit.data();
+        }
 
         if (settings.oversampling > 1)
         {
             auto* const* up = oversampler.upsample (pointers, pointerCount, count);
             if (clipperOn)
                 clipper.process (up, pointerCount, count * settings.oversampling);
-            peak->process (up, pointerCount, count * settings.oversampling);
+            peak->process (up, pointerCount, count * settings.oversampling, limit);
             oversampler.downsample (pointers, pointerCount, count);
         }
         else
         {
             if (clipperOn)
                 clipper.process (pointers, pointerCount, count);
-            peak->process (pointers, pointerCount, count);
+            peak->process (pointers, pointerCount, count, limit);
         }
 
         if (safety != nullptr)

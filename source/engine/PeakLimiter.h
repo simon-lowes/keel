@@ -117,6 +117,9 @@ public:
 
     int getLatencySamples() const noexcept { return delaySamples; }
 
+    /** The ceiling in force (linear, as the gain computer uses it). */
+    float getCeiling() const noexcept { return ceiling; }
+
     /** Gain applied to the most recent sample (linear; the lowest across channels). */
     float getCurrentGain() const noexcept { return lastGain; }
 

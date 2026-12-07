@@ -282,6 +282,45 @@ The fast stage's look-ahead (new Lookahead control; 5 ms, the most, is the defau
 | 0.5 ms | 243 samples (5.51 ms) | 4.42 LU | 10.24 dB | 2.00 dB | −147.7 dB | −149.4 dB | −97.8 dB | −48.5 dB |
 | 0.1 ms | 225 samples (5.10 ms) | 4.49 LU | 10.23 dB | 1.99 dB | −65.7 dB | −149.4 dB | −100.4 dB | −47.6 dB |
 
+## External key
+
+Key Input (new, off by default): the limiter also listens to a second signal, the key, from the host's side-chain. The slow stage reads the larger of the two levels and turns the key down with the audio; the key then goes through its own copy of the oversampling filters, and the fast stage takes the lower of the gain the audio needs and the gain the key would need. The key only ever adds gain reduction, and the clipper and safety stage never see it, so the ceiling holds whatever the key does. Latency is unchanged.
+
+Ceiling with an unrelated key: torture audio and an independent torture key (both up to +30 dB over full scale), Key Gain −3 dB, 44.1 kHz, 10 s per mode, ceiling −1 dB; true peak on a 32× grid.
+
+| Mode | Max sample peak (dB) | Sample overs | Max true peak (dB) | True-peak overs |
+|---|---|---|---|---|
+| Clear, No oversampling, sample peak | 0.000 | 0 | n/a | n/a |
+| Clear, No oversampling, true peak 8× | −0.213 | 0 | −0.135 | 0 |
+| Clear, 4× oversampling, sample peak | 0.000 | 0 | n/a | n/a |
+| Clear, 4× oversampling, true peak 8× | −0.213 | 0 | −0.155 | 0 |
+| Clear, 32× oversampling, sample peak | 0.000 | 0 | n/a | n/a |
+| Clear, 32× oversampling, true peak 8× | −0.213 | 0 | −0.145 | 0 |
+| Dense, 4× oversampling, true peak 8×, clipper 15 % (knee 40 %) | −0.213 | 0 | −0.142 | 0 |
+| Rounded, 4× oversampling, true peak 8×, clipper 75 % (knee 60 %) | −0.257 | 0 | −0.109 | 0 |
+| Clear, 4× oversampling, true peak 8×, tight | −0.014 | 0 | −0.007 | 0 |
+
+The audio as its own key (torture material, 10 s): bit for bit the same output as no key when the key hears what the audio's own detection hears: no clipper between the input and the fast stage, region weights and M/S link neutral, stereo link 100 % (the key counts full-band and turns every channel down together). The key is turned down by the same ride and filtered by the same filters. A silent key is the same as none in every mode.
+
+| Mode | Audio as key: identical | Silent key: identical |
+|---|---|---|
+| Clear, No oversampling, true peak 8× | yes | yes |
+| Clear, 4× oversampling, true peak 8× | yes | yes |
+| Clear, 32× oversampling, true peak 8× | yes | yes |
+| Clear, ride 40 %, No oversampling, true peak 8× | yes | yes |
+| Clear, ride 40 %, 4× oversampling, true peak 8× | yes | yes |
+| Clear, ride 40 %, 32× oversampling, true peak 8× | yes | yes |
+| Steady Bass, 4× oversampling, true peak 8× | no (by design) | yes |
+| Wide, 4× oversampling, true peak 8× | no (by design) | yes |
+| Rounded, 4× oversampling, true peak 8×, clipper 75 % (knee 60 %) | no (by design) | yes |
+
+Two stems limited by two instances, as when a drum bus and a music bus are limited separately and summed: the drum loop and a sustained sum of sines (16 kHz band, music-like) a little quieter, at levels where their sum is 6 dB over the ceiling, the drums alone a few dB over and the music alone under. *Gain mismatch* is the difference between the two instances' gains, sample by sample (0 dB: they move as one, so the stems keep their balance). Keyed, each instance hears the sum of both stems. Clear style otherwise, 48 kHz, 8 s.
+
+| Instances | Drums gain reduction, max (dB) | Music gain reduction, max (dB) | Gain mismatch, max (dB) | Gain mismatch, mean while limiting (dB) | Sum of the two outputs, max sample peak (dB re ceiling) |
+|---|---|---|---|---|---|
+| Each on its own | 4.7 | 0.0 | 4.70 | 0.65 | 3.76 |
+| Keyed by the sum of both stems | 6.3 | 6.3 | 1.31 | 0.19 | −0.20 |
+
 ## Clipper aliasing
 
 A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA.
@@ -374,6 +413,7 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 | 4× oversampling, true peak 8×, DC filter | 2.90 % |
 | 4× oversampling, true peak 8×, Rounded style (clipper takes most peaks) | 3.51 % |
 | 4× oversampling, true peak 8×, lookahead 1.5 ms | 2.94 % |
+| 4× oversampling, true peak 8×, Key Input on (an unrelated key) | 2.53 % |
 | Distortion readout alone (plug-in meter, beside any mode) | 0.09 % |
 
 ## Objective perceptual score (ViSQOL)

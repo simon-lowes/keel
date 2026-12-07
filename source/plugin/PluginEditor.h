@@ -102,6 +102,8 @@ namespace keel
         juce::Slider previewTarget { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
         juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" }, finePeaks { "Fine peaks" }, tightTruePeak { "Tight" }, dcFilter { "DC filter" };
+        juce::ToggleButton keyInput { "KEY INPUT" };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyInputAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment, finePeaksAttachment, tightAttachment, dcFilterAttachment;
         juce::ComboBox dither, ditherShape, style, deliveryCheck;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment, ditherShapeAttachment, deliveryAttachment;
@@ -117,7 +119,7 @@ namespace keel
         static constexpr int readoutRows = 5, readoutRowHeight = 19;
 
         juce::Rectangle<int> meterArea, readoutArea, advancedArea;
-        std::array<juce::Rectangle<int>, 4> groupAreas;
+        std::array<juce::Rectangle<int>, 5> groupAreas; // the last, Key, is titled by its switch
         bool advancedVisible = false;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelEditor)

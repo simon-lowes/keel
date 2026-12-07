@@ -143,6 +143,8 @@ namespace keel
             { ids::finePeaks, "Fine peaks: also catches the crest between samples, so steady high frequencies don't make the gain wobble." },
             { ids::tightTruePeak, "Tight: with true peak on, bounds the peak between grid points instead of keeping a safety gap, so the master comes within about 0.01 dB of the ceiling." },
             { ids::dcFilter, "DC filter: removes any DC offset before limiting, so both halves of the wave reach the ceiling alike. Leaves everything from 20 Hz up within 0.02 dB." },
+            { ids::keyInput, "Key input: the limiter also listens to the side-chain input and turns the master down when the key goes over the ceiling. Never turns it up; the ceiling still holds. Route a signal to Keel's side-chain in your host." },
+            { ids::keyGain, "Key gain: how loud the key counts. Up makes the key pull the master down sooner; down makes it count less." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::deliveryTarget, "Custom target: the integrated loudness your delivery asks for, in LUFS." },
             { ids::deliveryTolerance, "Custom tolerance: how far either side of the target still complies, in LU. 0 means the target exactly, as displayed." },
@@ -179,7 +181,7 @@ namespace keel
                  { ids::clipBalance, "Clip Balance" }, { ids::clipKnee, "Clip Knee" },
                  { ids::lowEndHold, "Low-end Hold" }, { ids::lowBandLink, "Low-band Link" },
                  { ids::lowWeight, "Low" }, { ids::midWeight, "Mid" }, { ids::highWeight, "High" },
-                 { ids::stereoLink, "Stereo Link" }, { ids::msLink, "M/S Link" } })
+                 { ids::stereoLink, "Stereo Link" }, { ids::msLink, "M/S Link" }, { ids::keyGain, "Key Gain" } })
             addKnob (id, name, true);
 
         addAndMakeVisible (truePeak);
@@ -201,6 +203,11 @@ namespace keel
         dcFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::dcFilter, dcFilter);
         dcFilter.getProperties().set (helpProperty, explanationFor (ids::dcFilter));
         controls[ids::dcFilter] = &dcFilter;
+
+        addChildComponent (keyInput);
+        keyInputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::keyInput, keyInput);
+        keyInput.getProperties().set (helpProperty, explanationFor (ids::keyInput));
+        controls[ids::keyInput] = &keyInput;
 
         addCombo (oversampling, ids::oversampling, oversamplingAttachment);
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
@@ -400,6 +407,7 @@ namespace keel
             knobs[id]->slider.setVisible (shouldShow);
             knobs[id]->label.setVisible (shouldShow);
         }
+        keyInput.setVisible (shouldShow);
         setSize (editorWidth, shouldShow ? advancedHeight : compactHeight);
         resized();
         repaint();
@@ -482,6 +490,11 @@ namespace keel
     void KeelEditor::timerCallback()
     {
         grHistory.push (processor.meters.takeGainReductionPeak());
+
+        // Key Input on with nothing routed to the side-chain: say so on the switch.
+        const juce::String keyText = keyInput.getToggleState() && ! processor.keyConnected.load() ? "KEY: NONE ROUTED" : "KEY INPUT";
+        if (keyInput.getButtonText() != keyText)
+            keyInput.setButtonText (keyText);
 
         const int mode = juce::roundToInt (processor.parameters.getRawParameterValue (ids::listen)->load());
         for (int m = 0; m < 3; ++m)
@@ -607,7 +620,7 @@ namespace keel
             g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
             g.setColour (colours::dimText);
             const char* titles[] = { "TIMING", "CLIPPER", "LOW END", "DETECTION AND STEREO" };
-            for (std::size_t i = 0; i < groupAreas.size(); ++i)
+            for (std::size_t i = 0; i < std::size (titles); ++i)
                 g.drawText (titles[i], groupAreas[i].withHeight (16), juce::Justification::centredLeft);
         }
     }
@@ -674,21 +687,23 @@ namespace keel
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
 
-        // Advanced panel: timing and clipper (eight) above, low end and detection (seven) below.
+        // Advanced panel: timing and clipper (eight) above; low end, detection and key (eight) below.
         advancedArea = { 0, compactHeight - 30, getWidth(), advancedHeight - compactHeight };
         auto rows = advancedArea.reduced (16, 10);
         auto top = rows.removeFromTop (rows.getHeight() / 2);
         auto bottom = rows;
         const int topCell = top.getWidth() / 8;
-        const int cell = bottom.getWidth() / 7;
+        const int cell = bottom.getWidth() / 8;
 
         groupAreas[0] = top.withWidth (topCell * 6);
         groupAreas[1] = top.withTrimmedLeft (topCell * 6);
         groupAreas[2] = bottom.withWidth (cell * 2);
-        groupAreas[3] = bottom.withTrimmedLeft (cell * 2);
+        groupAreas[3] = bottom.withTrimmedLeft (cell * 2).withWidth (cell * 5);
+        groupAreas[4] = bottom.withTrimmedLeft (cell * 7);
+        keyInput.setBounds (groupAreas[4].withHeight (18).withTrimmedTop (-2));
 
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
-        layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::msLink });
+        layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::msLink, ids::keyGain });
 
         help.setBounds (12, getHeight() - 28, getWidth() - 24, 26);
     }

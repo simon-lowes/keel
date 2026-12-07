@@ -33,6 +33,11 @@ namespace keel
     the gain is still one wideband gain on every channel, and the fast stage
     after this one still sees every sample as it is, so the ceiling is untouched.
 
+    External key: process() can also take a key level per sample (already
+    scaled by the key gain). The detector then reads the larger of the two, so
+    the key can only add reduction; the fast stage still sees the audio as it
+    is, so the ceiling is untouched.
+
     Real-time safe: no allocation at all.
 */
 class SlowStage
@@ -56,6 +61,11 @@ public:
     void setSettings (const Settings& newSettings) noexcept;
 
     void process (float* const* channels, int numChannels, int numSamples) noexcept;
+
+    /** As process(), with the detector reading at least keyLevel[i] (linear, one
+        value per sample; nullptr for none). If gains isn't nullptr, the gain
+        applied to each sample is written there too. */
+    void process (float* const* channels, int numChannels, int numSamples, const float* keyLevel, double* gains) noexcept;
 
     /** Gain applied to the most recent sample (linear). */
     float getCurrentGain() const noexcept { return lastGain; }

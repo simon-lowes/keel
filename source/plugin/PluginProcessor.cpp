@@ -46,6 +46,8 @@ namespace
     const juce::ParameterID deliveryTargetId { ids::deliveryTarget, 1 };
     const juce::ParameterID deliveryToleranceId { ids::deliveryTolerance, 1 };
     const juce::ParameterID deliveryPeakId { ids::deliveryPeak, 1 };
+    const juce::ParameterID keyInputId { ids::keyInput, 1 };
+    const juce::ParameterID keyGainId { ids::keyGain, 1 };
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16, 32 };
@@ -185,13 +187,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // it is shortened to fit.
     layout.add (std::make_unique<Float> (lookaheadId, "Lookahead", skewedRange (0.1f, static_cast<float> (1000.0 * lookaheadSeconds), 1.5f),
                                          static_cast<float> (1000.0 * lookaheadSeconds), Attributes().withLabel ("ms")));
+
+    // External key: the limiter also listens to the side-chain input, so it can turn
+    // the master down for a signal it doesn't play (it never turns it up, and the
+    // ceiling still holds). Off by default: earlier sessions sound the same.
+    layout.add (std::make_unique<juce::AudioParameterBool> (keyInputId, "Key Input", false));
+    layout.add (std::make_unique<Float> (keyGainId, "Key Gain", juce::NormalisableRange<float> { -24.0f, 24.0f, 0.1f }, 0.0f,
+                                         Attributes().withLabel ("dB")));
     return layout;
 }
 
 KeelProcessor::KeelProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Side-chain", juce::AudioChannelSet::stereo(), false)),
       parameters (*this, nullptr, "Keel", createLayout())
 {
     inputParam = parameters.getRawParameterValue (inputId.getParamID());
@@ -226,6 +236,8 @@ KeelProcessor::KeelProcessor()
     tightTruePeakParam = parameters.getRawParameterValue (tightTruePeakId.getParamID());
     dcFilterParam = parameters.getRawParameterValue (dcFilterId.getParamID());
     lookaheadParam = parameters.getRawParameterValue (lookaheadId.getParamID());
+    keyInputParam = parameters.getRawParameterValue (keyInputId.getParamID());
+    keyGainParam = parameters.getRawParameterValue (keyGainId.getParamID());
 
     // Latency changes (oversampling, true peak, look-ahead) are reported from the message thread.
     startTimerHz (10);
@@ -266,6 +278,8 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     // At the top of the range, the full look-ahead prepare() was given, exactly as before.
     const double lookaheadMs = lookaheadParam->load();
     settings.lookaheadSeconds = lookaheadMs >= 1000.0 * lookaheadSeconds - 1.0e-3 ? 0.0 : lookaheadMs / 1000.0;
+    // Snapped to the control's 0.1 dB steps, so 0 dB is exactly unity whatever float rounding the range left.
+    settings.keyGain = juce::Decibels::decibelsToGain (std::round (10.0 * keyGainParam->load()) / 10.0, -1000.0);
     return settings;
 }
 
@@ -298,13 +312,23 @@ bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto out = layouts.getMainOutputChannelSet();
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
         return false;
-    return layouts.getMainInputChannelSet() == out;
+    if (layouts.getMainInputChannelSet() != out)
+        return false;
+
+    // The side-chain (key) input: off, mono or stereo.
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto key = layouts.getChannelSet (true, 1);
+        if (! key.isDisabled() && key != juce::AudioChannelSet::mono() && key != juce::AudioChannelSet::stereo())
+            return false;
+    }
+    return true;
 }
 
 void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     maxBlock = juce::jmax (samplesPerBlock, 32);
-    const int channels = juce::jmax (1, getTotalNumOutputChannels());
+    const int channels = juce::jmax (1, getMainBusNumOutputChannels());
     limiter.prepare (sampleRate, channels, maxBlock, lookaheadSeconds, maxHoldSeconds);
 
     // The listening delay must cover the longest latency any setting can have.
@@ -333,8 +357,23 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 {
     juce::ScopedNoDenormals noDenormals;
 
-    for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
-        buffer.clear (ch, 0, buffer.getNumSamples());
+    // The main bus only: with a side-chain connected, the host's buffer also holds the key.
+    auto main = getBusBuffer (buffer, false, 0);
+    for (int ch = getMainBusNumInputChannels(); ch < main.getNumChannels(); ++ch)
+        main.clear (ch, 0, main.getNumSamples());
+
+    // The key, if Key Input is on and the host sends one.
+    const float* keyChannels[16] {};
+    int keyCount = 0;
+    if (keyInputParam->load() > 0.5f && getBusCount (true) > 1)
+        if (auto* keyBus = getBus (true, 1); keyBus != nullptr && keyBus->isEnabled())
+        {
+            auto key = getBusBuffer (buffer, true, 1);
+            keyCount = juce::jmin (key.getNumChannels(), 16);
+            for (int ch = 0; ch < keyCount; ++ch)
+                keyChannels[ch] = key.getReadPointer (ch);
+        }
+    keyConnected = keyCount > 0;
 
     // Changing oversampling, true peak or look-ahead allocates nothing; the new latency is
     // reported to the host from the timer.
@@ -346,14 +385,15 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
     const auto listenSettings = readListenSettings (inputGain.getTargetValue());
-    const int numChannels = buffer.getNumChannels();
-    auto* const* channels = buffer.getArrayOfWritePointers();
+    const int numChannels = main.getNumChannels();
+    auto* const* channels = main.getArrayOfWritePointers();
     float* chunk[16];
+    const float* keyChunk[16];
     float deepest = 0.0f;
 
-    for (int start = 0; start < buffer.getNumSamples(); start += maxBlock)
+    for (int start = 0; start < main.getNumSamples(); start += maxBlock)
     {
-        const int count = juce::jmin (maxBlock, buffer.getNumSamples() - start);
+        const int count = juce::jmin (maxBlock, main.getNumSamples() - start);
         const int used = juce::jmin (numChannels, 16);
         for (int ch = 0; ch < used; ++ch)
             chunk[ch] = channels[ch] + start;
@@ -372,7 +412,9 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             for (int ch = 0; ch < used; ++ch)
                 juce::FloatVectorOperations::multiply (chunk[ch], inputGain.getTargetValue(), count);
 
-        limiter.process (chunk, used, count);
+        for (int ch = 0; ch < keyCount; ++ch)
+            keyChunk[ch] = keyChannels[ch] + start;
+        limiter.process (chunk, used, count, keyCount > 0 ? keyChunk : nullptr, keyCount);
         deepest = juce::jmax (deepest, -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), -100.0f));
 
         listen.render (chunk, used, count, latencyNeeded.load(), listenSettings);
