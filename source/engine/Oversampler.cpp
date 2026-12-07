@@ -17,17 +17,29 @@ namespace
 }
 
 //==============================================================================
-void Oversampler::History::prepare (std::size_t newLength)
+void Oversampler::Line::prepare (std::size_t newKeep, std::size_t maxCount)
 {
-    length = std::max<std::size_t> (newLength, 1);
-    data.assign (2 * length, 0.0);
-    position = 0;
+    keep = newKeep;
+    data.assign (keep + maxCount, 0.0);
 }
 
-void Oversampler::History::clear() noexcept
+void Oversampler::Line::clear() noexcept
 {
     std::fill (data.begin(), data.end(), 0.0);
-    position = 0;
+}
+
+double* Oversampler::Line::append (const double* in, int count, std::size_t stride, std::size_t offset) noexcept
+{
+    double* d = data.data() + keep;
+    for (int i = 0; i < count; ++i)
+        d[i] = in[static_cast<std::size_t> (i) * stride + offset];
+    return data.data();
+}
+
+void Oversampler::Line::shift (int count) noexcept
+{
+    // Keep the last `keep` values for the next block.
+    std::copy (data.begin() + count, data.begin() + count + static_cast<std::ptrdiff_t> (keep), data.begin());
 }
 
 //==============================================================================
@@ -51,75 +63,115 @@ void Oversampler::Stage::design (std::size_t k, double attenuationDb)
     downTaps.assign (side.size(), 0.0);
     for (std::size_t j = 0; j < side.size(); ++j)
     {
-        // History windows run oldest to newest; side[i] multiplies x[m - i].
+        // Windows run oldest to newest; side[i] multiplies x[m - i].
         upTaps[j] = 2.0 * side[side.size() - 1 - j];
         downTaps[j] = side[side.size() - 1 - j];
     }
 }
 
-void Oversampler::Stage::prepare (int numChannels)
+void Oversampler::Stage::prepare (int numChannels, int maxInputCount)
 {
     const auto channels = static_cast<std::size_t> (numChannels);
-    upHistory.assign (channels, {});
+    const auto maxCount = static_cast<std::size_t> (std::max (maxInputCount, 1));
+    upLine.assign (channels, {});
     downEven.assign (channels, {});
     downOdd.assign (channels, {});
     for (std::size_t ch = 0; ch < channels; ++ch)
     {
-        upHistory[ch].prepare (2 * halfLength);
-        downEven[ch].prepare (2 * halfLength);
-        downOdd[ch].prepare (halfLength + 1);
+        upLine[ch].prepare (2 * halfLength - 1, maxCount);
+        downEven[ch].prepare (2 * halfLength - 1, maxCount);
+        downOdd[ch].prepare (halfLength, maxCount);
     }
 }
 
 void Oversampler::Stage::clear() noexcept
 {
-    for (auto& h : upHistory)
-        h.clear();
-    for (auto& h : downEven)
-        h.clear();
-    for (auto& h : downOdd)
-        h.clear();
+    for (auto& l : upLine)
+        l.clear();
+    for (auto& l : downEven)
+        l.clear();
+    for (auto& l : downOdd)
+        l.clear();
+}
+
+// Four outputs at a time, one lane each. Every lane adds its terms in tap order,
+// exactly as one output at a time would, so the result is bit for bit the same;
+// the lanes only run side by side. (GCC's loop vectoriser would interleave tap
+// pairs and shuffle; the straight-line form is faster.)
+#if defined(__GNUC__) && ! defined(__clang__)
+ #define KEEL_STRAIGHT_LANES __attribute__ ((optimize ("no-tree-loop-vectorize")))
+#else
+ #define KEEL_STRAIGHT_LANES
+#endif
+
+namespace
+{
+    KEEL_STRAIGHT_LANES void convolve (const double* coefficients, std::size_t taps, const double* x,
+                                       const double* start, std::size_t startStride, double startScale,
+                                       double* out, std::size_t outStride, int count) noexcept
+    {
+        int i = 0;
+        for (; i + 4 <= count; i += 4)
+        {
+            const auto n = static_cast<std::size_t> (i);
+            double s0 = startScale * start[n * startStride];
+            double s1 = startScale * start[(n + 1) * startStride];
+            double s2 = startScale * start[(n + 2) * startStride];
+            double s3 = startScale * start[(n + 3) * startStride];
+            const double* w = x + n;
+            for (std::size_t j = 0; j < taps; ++j)
+            {
+                const double c = coefficients[j];
+                s0 += c * w[j];
+                s1 += c * w[j + 1];
+                s2 += c * w[j + 2];
+                s3 += c * w[j + 3];
+            }
+            out[n * outStride] = s0;
+            out[(n + 1) * outStride] = s1;
+            out[(n + 2) * outStride] = s2;
+            out[(n + 3) * outStride] = s3;
+        }
+        for (; i < count; ++i)
+        {
+            const auto n = static_cast<std::size_t> (i);
+            double sum = startScale * start[n * startStride];
+            const double* w = x + n;
+            for (std::size_t j = 0; j < taps; ++j)
+                sum += coefficients[j] * w[j];
+            out[n * outStride] = sum;
+        }
+    }
+
+    constexpr double zero = 0.0;
 }
 
 void Oversampler::Stage::up (int channel, const double* in, double* out, int count) noexcept
 {
-    auto& history = upHistory[static_cast<std::size_t> (channel)];
-    const std::size_t taps = upTaps.size(); // 2K
-    const double* coefficients = upTaps.data();
+    auto& line = upLine[static_cast<std::size_t> (channel)];
+    const double* x = line.append (in, count, 1, 0); // output i's window starts at x[i]
 
+    // The even outputs: a convolution (0 + taps, as the sums always started).
+    convolve (upTaps.data(), upTaps.size(), x, &zero, 0, 0.0, out, 2, count);
+
+    // The odd ones: x[m - K + 1], the centre tap, times the gain of two.
     for (int i = 0; i < count; ++i)
-    {
-        history.push (in[i]);
-        const double* x = history.window();
+        out[2 * i + 1] = x[static_cast<std::size_t> (i) + halfLength];
 
-        double sum = 0.0;
-        for (std::size_t j = 0; j < taps; ++j)
-            sum += coefficients[j] * x[j];
-
-        out[2 * i] = sum;
-        out[2 * i + 1] = x[halfLength]; // x[m - K + 1]: the centre tap, times the gain of two
-    }
+    line.shift (count);
 }
 
 void Oversampler::Stage::down (int channel, const double* in, double* out, int count) noexcept
 {
     auto& even = downEven[static_cast<std::size_t> (channel)];
     auto& odd = downOdd[static_cast<std::size_t> (channel)];
-    const std::size_t taps = downTaps.size();
-    const double* coefficients = downTaps.data();
+    const double* x = even.append (in, count, 2, 0);
+    const double* o = odd.append (in, count, 2, 1); // o[i] = w[2m - 2K + 1] for output i
 
-    for (int i = 0; i < count; ++i)
-    {
-        even.push (in[2 * i]);
-        odd.push (in[2 * i + 1]);
-        const double* x = even.window();
+    convolve (downTaps.data(), downTaps.size(), x, o, 1, 0.5, out, 1, count);
 
-        double sum = 0.5 * odd.window()[0]; // w[2m - 2K + 1]
-        for (std::size_t j = 0; j < taps; ++j)
-            sum += coefficients[j] * x[j];
-
-        out[i] = sum;
-    }
+    even.shift (count);
+    odd.shift (count);
 }
 
 //==============================================================================
@@ -133,7 +185,7 @@ void Oversampler::prepare (int numChannels, int maxBlockSize, int maxFactor)
     {
         auto& stage = stageFilters[static_cast<std::size_t> (s)];
         stage.design (stageHalfLengths[static_cast<std::size_t> (s)], stageAttenuationDb);
-        stage.prepare (channelCount);
+        stage.prepare (channelCount, maxBlock << s);
     }
 
     const auto channels = static_cast<std::size_t> (channelCount);

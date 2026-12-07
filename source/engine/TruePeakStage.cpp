@@ -166,6 +166,18 @@ float TruePeakStage::tightPeak (int channel, float x, double floor) noexcept
         const int n = first ? 0 : (lastInterval ? j - 2 : j - 1);
         const double a = g[n], b = g[n + 1], c = g[n + 2], d = g[n + 3];
         const double scale = first || lastInterval ? endScale : middleScale;
+
+        // A cheaper test first, which skips only what the hull test below would
+        // skip too: each control value is a fixed mix of the four nodes, whose
+        // weights sum in magnitude to at most 4/3 (middle interval) or 2 (end
+        // ones), so the hull is at most that times the largest node. The small
+        // allowance covers the hull's own rounding, so the result is bit for bit
+        // the same with or without this test.
+        const double largestNode = std::max (std::max (std::abs (a), std::abs (b)), std::max (std::abs (c), std::abs (d)));
+        const double hullWeight = first || lastInterval ? 2.0 : 4.0 / 3.0;
+        if (scale * hullWeight * (1.0 + 1.0e-12) * largestNode <= bound)
+            continue;
+
         const double u0 = static_cast<double> (j - n - 1);
 
         // Slopes at the interval's ends, per grid step, from the same cubic.

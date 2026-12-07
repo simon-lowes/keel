@@ -146,3 +146,45 @@ TEST_CASE ("Oversampler factors up to 16 are bit-identical whether prepared for 
     keel::test::runInBlocks (tripB, b, blocksB, 512);
     CHECK (a == b);
 }
+
+TEST_CASE ("Oversampler output doesn't depend on how the audio is split into blocks", "[engine]")
+{
+    // Each stage computes four outputs side by side and the rest one at a time;
+    // both must give the same bits, and the history carried between blocks must
+    // join seamlessly, however the blocks fall.
+    const int factor = GENERATE (2, 4, 8, 16, 32);
+    CAPTURE (factor);
+
+    std::mt19937 random (5);
+    const auto input = keel::test::makeTorture (2, 6000, 44100.0, random);
+
+    auto runWith = [&] (int maxBlock, bool fixed)
+    {
+        keel::Oversampler os;
+        os.prepare (2, maxBlock, 32);
+        os.setFactor (factor);
+        auto buffer = input;
+        RoundTrip trip { os };
+        if (fixed)
+        {
+            for (std::size_t start = 0; start < buffer[0].size(); start += static_cast<std::size_t> (maxBlock))
+            {
+                const int n = static_cast<int> (std::min<std::size_t> (static_cast<std::size_t> (maxBlock), buffer[0].size() - start));
+                float* p[] = { buffer[0].data() + start, buffer[1].data() + start };
+                trip.process (p, 2, n);
+            }
+        }
+        else
+        {
+            std::mt19937 blocks (13);
+            keel::test::runInBlocks (trip, buffer, blocks, maxBlock);
+        }
+        return buffer;
+    };
+
+    const auto oneAtATime = runWith (1, true);
+    CHECK (runWith (3, true) == oneAtATime);
+    CHECK (runWith (4, true) == oneAtATime);
+    CHECK (runWith (512, true) == oneAtATime);
+    CHECK (runWith (512, false) == oneAtATime);
+}

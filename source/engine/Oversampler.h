@@ -50,32 +50,27 @@ public:
     int latencyForFactor (int factor) const noexcept;
 
 private:
-    /** The last `length` values pushed, oldest first, in a doubled ring so the
-        window is always contiguous. */
-    struct History
+    /** Per channel: the last `keep` inputs (oldest first) followed by room for a
+        block, so every output's window is one contiguous run. */
+    struct Line
     {
         std::vector<double> data;
-        std::size_t length = 1, position = 0;
+        std::size_t keep = 0;
 
-        void prepare (std::size_t newLength);
+        void prepare (std::size_t newKeep, std::size_t maxCount);
         void clear() noexcept;
-        void push (double value) noexcept
-        {
-            data[position] = value;
-            data[position + length] = value;
-            position = (position + 1) % length;
-        }
-        const double* window() const noexcept { return data.data() + position; }
+        double* append (const double* in, int count, std::size_t stride, std::size_t offset) noexcept;
+        void shift (int count) noexcept;
     };
 
     struct Stage
     {
         std::size_t halfLength = 1;          // K: the filter is 4K - 1 taps long
-        std::vector<double> upTaps, downTaps; // non-zero side taps, reversed to match History order
-        std::vector<History> upHistory, downEven, downOdd; // per channel
+        std::vector<double> upTaps, downTaps; // non-zero side taps, oldest input first
+        std::vector<Line> upLine, downEven, downOdd; // per channel
 
         void design (std::size_t k, double attenuationDb);
-        void prepare (int numChannels);
+        void prepare (int numChannels, int maxInputCount);
         void clear() noexcept;
         int topRateDelay() const noexcept { return static_cast<int> (4 * halfLength - 2); } // up + down, in this stage's high-rate samples
         void up (int channel, const double* in, double* out, int count) noexcept;
