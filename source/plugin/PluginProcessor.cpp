@@ -278,7 +278,8 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     // At the top of the range, the full look-ahead prepare() was given, exactly as before.
     const double lookaheadMs = lookaheadParam->load();
     settings.lookaheadSeconds = lookaheadMs >= 1000.0 * lookaheadSeconds - 1.0e-3 ? 0.0 : lookaheadMs / 1000.0;
-    settings.keyGain = juce::Decibels::decibelsToGain (static_cast<double> (keyGainParam->load()), -1000.0);
+    // Snapped to the control's 0.1 dB steps, so 0 dB is exactly unity whatever float rounding the range left.
+    settings.keyGain = juce::Decibels::decibelsToGain (std::round (10.0 * keyGainParam->load()) / 10.0, -1000.0);
     return settings;
 }
 

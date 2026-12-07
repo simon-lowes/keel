@@ -834,7 +834,7 @@ TEST_CASE ("Key Input is off by default and in sessions saved before it existed"
 {
     keel::KeelProcessor source;
     CHECK (value (source, keel::ids::keyInput) == 0.0f);
-    CHECK (value (source, keel::ids::keyGain) == 0.0f);
+    CHECK_THAT (value (source, keel::ids::keyGain), WithinAbs (0.0, 1.0e-4));
 
     // A session from before the parameters: its state has no entry for them.
     juce::MemoryBlock state;
@@ -862,7 +862,7 @@ TEST_CASE ("Key Input is off by default and in sessions saved before it existed"
     set (restored, keel::ids::keyGain, 6.0f);
     restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
     CHECK (value (restored, keel::ids::keyInput) == 0.0f);
-    CHECK (value (restored, keel::ids::keyGain) == 0.0f);
+    CHECK_THAT (value (restored, keel::ids::keyGain), WithinAbs (0.0, 1.0e-4));
 }
 
 TEST_CASE ("Side-chain bus: off, mono or stereo; the main bus stays matched", "[plugin][key]")
