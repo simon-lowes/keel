@@ -1,4 +1,5 @@
 #include "AllocationCounter.h"
+#include "FirDesign.h"
 #include "TestSignals.h"
 #include "TruePeakInterpolator.h"
 #include "TruePeakStage.h"
@@ -6,7 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace
 {
@@ -287,4 +290,52 @@ TEST_CASE ("TruePeakStage holds the ceiling while tight mode is switched on and 
     const float truePeak = referencePeak (buffer, 64);
     CAPTURE (20.0 * std::log10 (truePeak / ceiling));
     CHECK (truePeak <= static_cast<float> (ceiling) * (1.0f + 1.0e-5f));
+}
+
+TEST_CASE ("TruePeakInterpolator gives the same bits as one phase at a time", "[engine]")
+{
+    // The phases are summed side by side; each must still be the plain dot
+    // product of the window with that phase's kernel, term by term in order.
+    const int factor = GENERATE (4, 5, 8, 16, 32);
+    const int tapsPerPhase = GENERATE (24, 64);
+    CAPTURE (factor, tapsPerPhase);
+
+    keel::TruePeakInterpolator interpolator;
+    interpolator.prepare (1, factor, tapsPerPhase, attenuation);
+
+    const int windowLength = tapsPerPhase + 1;
+    const double halfWidth = 0.5 * tapsPerPhase;
+    const double beta = keel::fir::kaiserBeta (attenuation);
+    std::vector<double> kernel (static_cast<std::size_t> (factor * windowLength));
+    for (int p = 0; p < factor; ++p)
+        for (int i = 0; i < windowLength; ++i)
+        {
+            const double t = static_cast<double> (tapsPerPhase - i) - halfWidth + static_cast<double> (p) / factor;
+            kernel[static_cast<std::size_t> (p * windowLength + i)] = keel::fir::sinc (t) * keel::fir::kaiserAt (t, halfWidth, beta);
+        }
+
+    std::mt19937 random (3);
+    const auto input = keel::test::makeTorture (1, 3000, 44100.0, random)[0];
+    std::vector<double> window (static_cast<std::size_t> (windowLength), 0.0); // oldest first
+    std::vector<double> grid (static_cast<std::size_t> (factor));
+    bool same = true;
+    for (float sample : input)
+    {
+        std::rotate (window.begin(), window.begin() + 1, window.end());
+        window.back() = sample;
+
+        const float peak = interpolator.push (0, sample, grid.data());
+        double expectedPeak = std::abs (window[static_cast<std::size_t> (tapsPerPhase / 2)]);
+        same = same && grid[0] == window[static_cast<std::size_t> (tapsPerPhase / 2)];
+        for (int p = 1; p < factor; ++p)
+        {
+            double sum = 0.0;
+            for (int i = 0; i < windowLength; ++i)
+                sum += kernel[static_cast<std::size_t> (p * windowLength + i)] * window[static_cast<std::size_t> (i)];
+            same = same && grid[static_cast<std::size_t> (p)] == sum;
+            expectedPeak = std::max (expectedPeak, std::abs (sum));
+        }
+        same = same && peak == static_cast<float> (expectedPeak);
+    }
+    CHECK (same);
 }

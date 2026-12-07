@@ -47,9 +47,16 @@ private:
     template <typename Grid>
     float pushImpl (int channel, float sample, Grid* gridOut) noexcept;
 
+    // Every phase's sum at once, one lane per phase: each lane still adds its terms
+    // in window order, exactly as a phase-by-phase dot product would, so the result
+    // is bit for bit the same; the lanes only run side by side (and vectorise).
+    template <int Lanes, typename Grid>
+    float pushLanes (const double* x, double atSample, Grid* gridOut) noexcept;
+
     int factor = 1, taps = 2;
     std::size_t windowLength = 3;           // taps + 1
-    std::vector<double> coefficients;       // [phase][windowLength], matching History order
+    std::vector<double> coefficients;       // [phase][windowLength], oldest sample first
+    std::vector<double> byTap;              // the same, [windowLength][phase]
     std::vector<std::vector<double>> history; // per channel, doubled ring
     std::vector<std::size_t> position;
 };
