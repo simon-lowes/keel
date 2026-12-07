@@ -7,6 +7,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <numbers>
@@ -217,6 +218,191 @@ TEST_CASE ("Paused samples don't count", "[distortion]")
     feed (meter, sine (2, hop, 1000.0, 0.5), garbage, 256);
     feed (meter, x, x, 256);
     CHECK (meter.getOverallDb() < -140.0);
+}
+
+namespace
+{
+    /** The readout as DistortionMeter.h defines it, one scalar filter per signal,
+        one sample and one channel at a time: what the meter must match bit for bit. */
+    class ScalarReadout
+    {
+    public:
+        ScalarReadout (int channels, int hop)
+            : hopLength (hop), state (static_cast<std::size_t> (channels))
+        {
+        }
+
+        void process (const Signal& x, const Signal& y, int start, int n)
+        {
+            for (int t = start; t < start + n; ++t)
+            {
+                if (paused > 0)
+                {
+                    --paused;
+                    continue;
+                }
+                for (std::size_t ch = 0; ch < state.size(); ++ch)
+                {
+                    auto& c = state[ch];
+                    const double a = filter (c.xs, x[ch][static_cast<std::size_t> (t)]);
+                    const double b = filter (c.ys, y[ch][static_cast<std::size_t> (t)]);
+                    const double e = b - c.gain * a;
+                    c.part[0] += a * a;
+                    c.part[1] += e * e;
+                    c.part[2] += e * a;
+                    c.part[3] += b * b;
+                }
+                // The meter adds a block's partial sums to the hop's at each block
+                // end; doing the same keeps the additions in the same order.
+                if (++inHop == hopLength)
+                {
+                    flush();
+                    finishHop();
+                }
+            }
+            flush();
+        }
+
+        void pause (int samples)
+        {
+            for (auto& c : state)
+            {
+                c.sums = {};
+                c.part = {};
+                c.xs.fill (0.0);
+                c.ys.fill (0.0);
+            }
+            inHop = 0;
+            paused = std::max (paused, samples);
+        }
+
+        double recentDb() const { return keel::DistortionMeter::toDb (recentResidual, recentFit); }
+        double overallDb() const { return keel::DistortionMeter::toDb (overallResidual, overallFit); }
+
+    private:
+        struct Channel
+        {
+            std::array<double, 4> sums {}, part {};
+            double gain = 0.0;
+            std::array<double, 2 * keel::DistortionMeter::bandSections> xs {}, ys {};
+        };
+
+        static double filter (std::array<double, 2 * keel::DistortionMeter::bandSections>& s, double v)
+        {
+            static const auto band = keel::DistortionMeter::bandLimit();
+            for (std::size_t k = 0; k < band.size(); ++k)
+            {
+                const auto& q = band[k];
+                const double out = q.b0 * v + s[2 * k];
+                s[2 * k] = q.b1 * v - q.a1 * out + s[2 * k + 1];
+                s[2 * k + 1] = q.b2 * v - q.a2 * out;
+                v = out;
+            }
+            return v;
+        }
+
+        void flush()
+        {
+            for (auto& c : state)
+            {
+                for (std::size_t k = 0; k < 4; ++k)
+                    c.sums[k] += c.part[k];
+                c.part = {};
+            }
+        }
+
+        void finishHop()
+        {
+            double residual = 0.0, fitted = 0.0, power = 0.0;
+            for (auto& c : state)
+            {
+                const auto [xx, ee, ex, yy] = c.sums;
+                if (xx > 0.0)
+                {
+                    const double delta = ex / xx;
+                    const double gain = c.gain + delta;
+                    fitted += gain * gain * xx;
+                    residual += std::max (0.0, ee - ex * delta);
+                    c.gain = gain;
+                }
+                else
+                    residual += ee;
+                power += yy;
+                c.sums = {};
+            }
+            inHop = 0;
+            if (power / (static_cast<double> (hopLength) * static_cast<double> (state.size())) < std::pow (10.0, keel::DistortionMeter::gateDb / 10.0))
+                residual = fitted = 0.0;
+            else
+            {
+                overallResidual += residual;
+                overallFit += fitted;
+            }
+            hopResidual[write] = residual;
+            hopFit[write] = fitted;
+            write = (write + 1) % hopResidual.size();
+            recentResidual = recentFit = 0.0;
+            for (std::size_t h = 0; h < hopResidual.size(); ++h)
+            {
+                recentResidual += hopResidual[h];
+                recentFit += hopFit[h];
+            }
+        }
+
+        int hopLength, inHop = 0, paused = 0;
+        std::vector<Channel> state;
+        std::array<double, keel::DistortionMeter::recentHops> hopResidual {}, hopFit {};
+        std::size_t write = 0;
+        double recentResidual = 0.0, recentFit = 0.0, overallResidual = 0.0, overallFit = 0.0;
+    };
+
+    bool same (double a, double b) { return a == b || (std::isnan (a) && std::isnan (b)); }
+}
+
+TEST_CASE ("The readout matches a one-sample-at-a-time scalar filter bit for bit", "[distortion]")
+{
+    // The meter runs reference and output through the band limit side by side
+    // and two channels at a time; each lane must round exactly as scalar code.
+    std::mt19937 random (7);
+    std::normal_distribution<double> gauss (0.0, 0.3);
+    std::uniform_int_distribution<int> blockSize (1, 1500);
+    for (int channels : { 1, 2, 3 })
+    {
+        const int length = 48000;
+        Signal x (static_cast<std::size_t> (channels), std::vector<float> (static_cast<std::size_t> (length)));
+        for (auto& channel : x)
+            for (auto& v : channel)
+                v = static_cast<float> (gauss (random));
+        const auto y = map (x, [] (float v, std::size_t n) { return std::tanh (1.5f * v) * (0.6f + 0.1f * static_cast<float> (std::sin (0.001 * static_cast<double> (n)))); });
+
+        keel::DistortionMeter meter;
+        meter.prepare (rate, channels);
+        ScalarReadout scalar (channels, meter.getHopLength());
+        std::vector<const float*> xp (x.size()), yp (y.size());
+        bool pausedOnce = false;
+        for (int start = 0; start < length;)
+        {
+            const int n = std::min (blockSize (random), length - start);
+            for (std::size_t ch = 0; ch < x.size(); ++ch)
+            {
+                xp[ch] = x[ch].data() + start;
+                yp[ch] = y[ch].data() + start;
+            }
+            meter.process (xp.data(), yp.data(), channels, n);
+            scalar.process (x, y, start, n);
+            start += n;
+            if (start > length / 2 && ! pausedOnce)
+            {
+                pausedOnce = true;
+                meter.pause (777);
+                scalar.pause (777);
+            }
+            CHECK (same (meter.getRecentDb(), scalar.recentDb()));
+            CHECK (same (meter.getOverallDb(), scalar.overallDb()));
+        }
+        REQUIRE (meter.hasOverallReading());
+        CHECK (meter.getOverallDb() > -40.0);
+    }
 }
 
 TEST_CASE ("The distortion meter allocates nothing while running", "[distortion][realtime]")

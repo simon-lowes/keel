@@ -90,12 +90,23 @@ private:
         double xx = 0.0, ee = 0.0, ex = 0.0, yy = 0.0;
     };
 
+    /** The reference and the output go through the same sections side by side:
+        lane 0 the reference, lane 1 the output. Each lane does exactly what a
+        scalar filter would, in the same order, so the readout is unchanged. */
+    struct Lanes
+    {
+        double v[2] {};
+    };
+
     struct Channel
     {
         Sums sums;
         double previousGain = 0.0;
-        std::array<double, 2 * bandSections> xState {}, yState {};
+        std::array<Lanes, 2 * bandSections> state {};
     };
+
+    template <int count>
+    void processChannels (const float* const* reference, const float* const* output, int firstChannel, int offset, int n) noexcept;
 
     void finishHop() noexcept;
 
