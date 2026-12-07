@@ -829,3 +829,143 @@ TEST_CASE ("Choosing a style leaves Lookahead where it is", "[plugin][styles][lo
         CHECK_THAT (value (processor, keel::ids::lookahead), WithinAbs (2.0, 0.01));
     }
 }
+
+TEST_CASE ("Key Input is off by default and in sessions saved before it existed", "[plugin][state][key]")
+{
+    keel::KeelProcessor source;
+    CHECK (value (source, keel::ids::keyInput) == 0.0f);
+    CHECK (value (source, keel::ids::keyGain) == 0.0f);
+
+    // A session from before the parameters: its state has no entry for them.
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    int removed = 0;
+    for (auto* child = xml->getFirstChildElement(); child != nullptr;)
+    {
+        auto* next = child->getNextElement();
+        const auto id = child->getStringAttribute ("id");
+        if (id == keel::ids::keyInput || id == keel::ids::keyGain)
+        {
+            xml->removeChildElement (child, true);
+            ++removed;
+        }
+        child = next;
+    }
+    REQUIRE (removed == 2);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    keel::KeelProcessor restored;
+    set (restored, keel::ids::keyInput, 1.0f);
+    set (restored, keel::ids::keyGain, 6.0f);
+    restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+    CHECK (value (restored, keel::ids::keyInput) == 0.0f);
+    CHECK (value (restored, keel::ids::keyGain) == 0.0f);
+}
+
+TEST_CASE ("Side-chain bus: off, mono or stereo; the main bus stays matched", "[plugin][key]")
+{
+    keel::KeelProcessor p;
+    REQUIRE (p.getBusCount (true) == 2);
+    CHECK_FALSE (p.getBus (true, 1)->isEnabled()); // off until the host routes a key
+
+    for (const auto& set : { juce::AudioChannelSet::disabled(), juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo() })
+    {
+        auto layout = p.getBusesLayout();
+        layout.inputBuses.getReference (1) = set;
+        CHECK (p.checkBusesLayoutSupported (layout));
+    }
+    auto layout = p.getBusesLayout();
+    layout.inputBuses.getReference (1) = juce::AudioChannelSet::create5point1();
+    CHECK_FALSE (p.checkBusesLayoutSupported (layout));
+}
+
+namespace
+{
+    /** Plays noise through p with a key on channels 2-3 (if the side-chain is on). */
+    std::vector<float> playWithKey (keel::KeelProcessor& p, float audioLevel, float keyLevel, int blocks)
+    {
+        const int channels = p.getTotalNumInputChannels();
+        juce::AudioBuffer<float> buffer (juce::jmax (2, channels), 512);
+        juce::MidiBuffer midi;
+        juce::Random random (31);
+        std::vector<float> left;
+        double phase = 0.0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < 512; ++i)
+            {
+                const float x = audioLevel * (random.nextFloat() * 2.0f - 1.0f);
+                buffer.setSample (0, i, x);
+                buffer.setSample (1, i, x);
+                const float k = keyLevel * static_cast<float> (std::sin (phase));
+                phase += 2.0 * std::numbers::pi * 200.0 / rate;
+                for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
+                    buffer.setSample (ch, i, k);
+            }
+            p.processBlock (buffer, midi);
+            left.insert (left.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + 512);
+        }
+        return left;
+    }
+
+    void prepareWithKey (keel::KeelProcessor& p)
+    {
+        auto layout = p.getBusesLayout();
+        layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        REQUIRE (p.setBusesLayout (layout));
+        p.prepareToPlay (rate, 512);
+    }
+}
+
+TEST_CASE ("Key Input: off, or on with no key routed, plays exactly as before; on, a loud key turns the master down", "[plugin][key]")
+{
+    keel::KeelProcessor plain, routedOff, onUnrouted, keyed;
+    for (auto* p : { &plain, &routedOff, &onUnrouted, &keyed })
+        set (*p, keel::ids::input, 6.0f);
+    set (onUnrouted, keel::ids::keyInput, 1.0f);
+    set (keyed, keel::ids::keyInput, 1.0f);
+
+    prepare (plain);
+    prepare (onUnrouted);
+    prepareWithKey (routedOff);
+    prepareWithKey (keyed);
+    CHECK (keyed.getLatencySamples() == plain.getLatencySamples());
+
+    // Audio at -20 dBFS (+6 dB input: -14), never limited on its own; the key peaks at +5 dBFS.
+    const float audio = 0.1f, key = 1.78f;
+    const auto a = playWithKey (plain, audio, key, 150);
+    const auto b = playWithKey (routedOff, audio, key, 150);
+    const auto c = playWithKey (onUnrouted, audio, key, 150);
+    const auto d = playWithKey (keyed, audio, key, 150);
+    CHECK (a == b);
+    CHECK (a == c);
+    CHECK (keyed.keyConnected.load());
+    CHECK_FALSE (plain.keyConnected.load());
+
+    // Keyed: the master comes down by what the key needs against the -1 dB ceiling
+    // (about 6 dB), and never goes over the ceiling.
+    float peakPlain = 0.0f, peakKeyed = 0.0f, worst = 0.0f;
+    for (std::size_t n = a.size() / 2; n < a.size(); ++n)
+    {
+        peakPlain = juce::jmax (peakPlain, std::abs (a[n]));
+        peakKeyed = juce::jmax (peakKeyed, std::abs (d[n]));
+    }
+    for (float v : d)
+        worst = juce::jmax (worst, std::abs (v));
+    const double drop = juce::Decibels::gainToDecibels (peakKeyed / peakPlain);
+    CAPTURE (drop);
+    CHECK (drop < -5.0);
+    CHECK (drop > -7.5);
+    CHECK (worst <= static_cast<float> (juce::Decibels::decibelsToGain (-1.0)));
+
+    // Key Gain counts the key less: -12 dB puts it under the ceiling, and nothing happens.
+    keel::KeelProcessor quieter;
+    set (quieter, keel::ids::input, 6.0f);
+    set (quieter, keel::ids::keyInput, 1.0f);
+    set (quieter, keel::ids::keyGain, -12.0f);
+    prepareWithKey (quieter);
+    CHECK (playWithKey (quieter, audio, key, 150) == a);
+}

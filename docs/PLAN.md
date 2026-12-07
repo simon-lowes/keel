@@ -49,6 +49,11 @@ Signal flow: input gain → optional DC filter → slow stage → oversample (if
 ceiling → dither (optional). (The slow stage runs at the base rate: its gain
 moves far too slowly to need oversampling. Placement relative to the clipper
 stays before the clipper; see `docs/measurements/clipper-aliasing.md`.)
+An optional external key (side-chain) feeds detection only: the slow stage
+reads max(audio, key) and turns the key down with the audio, and the fast
+stage takes min(audio need, key need) on the key oversampled by its own copy
+of the filters. It can only add reduction, so the ceiling argument is
+unchanged.
 
 - **Fast stage (transients).** Required gain g[n] = min(1, ceiling/|x[n]|) from
   a stereo-linked detector → exact sliding-window minimum over L+1 samples

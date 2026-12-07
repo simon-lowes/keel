@@ -80,10 +80,17 @@ double SlowStage::detectorLevel (float* const* channels, int numChannels, int i)
 
 void SlowStage::process (float* const* channels, int numChannels, int numSamples) noexcept
 {
+    process (channels, numChannels, numSamples, nullptr, nullptr);
+}
+
+void SlowStage::process (float* const* channels, int numChannels, int numSamples, const float* keyLevel, double* gains) noexcept
+{
     const double amount = std::clamp (settings.amount, 0.0, 1.0);
     if (amount <= 0.0)
     {
         reset();
+        if (gains != nullptr)
+            std::fill (gains, gains + numSamples, 1.0);
         return;
     }
 
@@ -110,6 +117,9 @@ void SlowStage::process (float* const* channels, int numChannels, int numSamples
             splittersFresh = false;
         }
 
+        if (keyLevel != nullptr)
+            level = std::max (level, static_cast<double> (keyLevel[i]));
+
         const double over = level > 0.0 ? std::max (0.0, std::log (level) - logCeiling) : 0.0;
 
         if (over > envelope)
@@ -130,6 +140,8 @@ void SlowStage::process (float* const* channels, int numChannels, int numSamples
 
         const double gain = envelope > 0.0 ? std::exp (-amount * envelope) : 1.0;
         lastGain = static_cast<float> (gain);
+        if (gains != nullptr)
+            gains[i] = gain;
 
         if (envelope > 0.0)
             for (int ch = 0; ch < numChannels; ++ch)

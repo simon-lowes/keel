@@ -72,6 +72,9 @@ public:
     };
     Meters meters;
 
+    /** True while Key Input is on and the host is sending a key (for the interface). */
+    std::atomic<bool> keyConnected { false };
+
     /** Clears integrated loudness, range and peak hold (safe from any thread). */
     void resetMeters() noexcept { meterResetRequested = true; }
 
@@ -130,6 +133,8 @@ private:
     std::atomic<float>* tightTruePeakParam = nullptr;
     std::atomic<float>* dcFilterParam = nullptr;
     std::atomic<float>* lookaheadParam = nullptr;
+    std::atomic<float>* keyInputParam = nullptr;
+    std::atomic<float>* keyGainParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

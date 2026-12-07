@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace keel
 {
@@ -40,6 +41,17 @@ namespace keel
     peak reduction and the limiter only tidies up; in between, the threshold
     sits up to clipRangeDb above the target and the limiter takes the rest.
     The clipper adds no latency and leaves anything below its knee untouched.
+
+    External key (optional): process() can take a second signal, the key, that
+    the limiter listens to as well as the audio. The slow stage reads the larger
+    of the two levels and turns the key down with the audio; the key is then
+    oversampled like the audio, and the fast stage
+    takes the lower of the gain the audio needs and the gain the key would need
+    (each sample, linked across channels), so the key lines up with the audio it
+    arrives beside. The key can only add gain reduction: the clipper and the
+    safety stage never see it, and the fast stage's ceiling argument holds for any
+    lower need (see PeakLimiter), so the ceiling is untouched. Key Gain scales the
+    key's level first. With no key passed, the chain is exactly as before.
 
     Everything for every oversampling factor and detector is built in prepare(),
     so switching between them later allocates nothing. Latency is exact and
@@ -97,6 +109,10 @@ public:
         double clipKnee = 0.0;    // 0 hard .. 1 soft
         int clipOrder = 2;        // ADAA order: 2 (default) or 1 (0: plain, for measurement only)
 
+        // External key: its level is multiplied by this before the limiter reads
+        // it (linear). Used only when process() is given a key.
+        double keyGain = 1.0;
+
         // Dither to a word length at the very end. 0: off (the default).
         int ditherBits = 0;
         bool ditherShaping = false;
@@ -133,6 +149,11 @@ public:
 
     void process (float* const* channels, int numChannels, int numSamples) noexcept;
 
+    /** As process(), also listening to an external key (keyChannels channels,
+        numSamples each, read only; at most the channel count given to prepare()
+        is used). nullptr or no channels: exactly process() without a key. */
+    void process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept;
+
     int getLatencySamples() const noexcept;
 
     /** Latency the given settings would have (for reporting before switching). */
@@ -167,6 +188,11 @@ private:
     bool clipperOn = false;
     Dither dither;
     Oversampler oversampler;
+    Oversampler keyOversampler;               // the key's own copy, upsampling only
+    std::vector<float> keyLevel, keyLimit;    // base-rate level, oversampled gain limit
+    std::vector<double> slowGains;            // the slow stage's gain per base-rate sample
+    std::vector<std::vector<float>> keyScaled; // key after Key Gain and the slow stage's gain
+    bool keyRunning = false;
     std::array<PeakLimiter, 6> peakStages;     // one per oversampling factor
     std::array<TruePeakStage, 4> safetyStages; // one per detector factor
     PeakLimiter* peak = nullptr;

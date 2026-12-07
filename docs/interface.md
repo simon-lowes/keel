@@ -140,6 +140,26 @@ which is where distortion comes back (THD+N on a 1 kHz tone 6 dB over:
 bit for bit the limiter prepared that short, so the ceiling guarantee and
 exact latency hold; tested, and measured in the report's "Lookahead" section.
 
+## Key input (Advanced, Key; `source/engine/LimiterChain.h`)
+
+Off by default, so earlier sessions sound the same; not part of any style.
+Keel has a side-chain input (off, mono or stereo, as the host routes it).
+With **Key input** on, the limiter also listens to that signal and turns the
+master down when the key, scaled by **Key Gain** (−24 to +24 dB, default
+0 dB), goes over the ceiling: for linking a drum-bus and a music-bus
+instance so they turn down together, or ducking the master for a cue. The
+slow stage reads the larger of the two levels and turns the key down with
+the audio; the key then goes through its own copy of the oversampling
+filters, so it lines up with the audio beside it, and the fast stage takes
+the lower of the two gains. The key only adds gain reduction, and the
+clipper and the safety stage never see it, so the ceiling guarantee holds
+whatever the key does (tested on unrelated torture keys in every kind of
+mode). Latency is unchanged. The audio itself as key gives bit for bit the
+output of no key when no clipper is on; a silent key, or Key input on with
+nothing routed, is the same as none. The switch reads "KEY: NONE ROUTED"
+while it's on and the host sends nothing. Measured in the report's
+"External key" section.
+
 ## Measurements
 
 `tools/measure` writes `docs/measurements/report.md`: ceiling overs in every

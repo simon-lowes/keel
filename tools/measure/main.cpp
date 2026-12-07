@@ -107,6 +107,7 @@ namespace
     }
 
     LimiterChain::Settings styleSettings (const std::string& style);
+    void runWithKey (LimiterChain& chain, Buffer& audio, const Buffer* key);
 
     //==========================================================================
     void ceilingSection (double seconds)
@@ -1097,6 +1098,25 @@ namespace
             row (modeName (s), s);
         }
         {
+            // External key on: the key is the material itself, reversed in time (as loud, unrelated).
+            auto s = styleSettings ("Clear");
+            LimiterChain chain;
+            chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+            chain.setSettings (s);
+            Buffer key = material;
+            for (auto& channel : key)
+                std::reverse (channel.begin(), channel.end());
+            double best = 1.0e30;
+            for (int run = 0; run < 3; ++run)
+            {
+                auto buffer = material;
+                const auto start = std::chrono::steady_clock::now();
+                runWithKey (chain, buffer, &key);
+                best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
+            }
+            out << "| 4× oversampling, true peak 8×, Key Input on (an unrelated key) | " << fixed (100.0 * best / seconds, 2) << " % |\n";
+        }
+        {
             // The plug-in's Distortion readout runs beside the chain, on the input and the master.
             keel::DistortionMeter meter;
             meter.prepare (sampleRate, 2);
@@ -1113,6 +1133,226 @@ namespace
                 best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
             }
             out << "| Distortion readout alone (plug-in meter, beside any mode) | " << fixed (100.0 * best / seconds, 2) << " % |\n";
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
+    /** Runs audio through `chain` in 512-sample blocks with `key` beside it (nullptr: no key). */
+    void runWithKey (LimiterChain& chain, Buffer& audio, const Buffer* key)
+    {
+        const std::size_t total = audio[0].size();
+        for (std::size_t at = 0; at < total; at += 512)
+        {
+            const int n = static_cast<int> (std::min<std::size_t> (512, total - at));
+            float* p[16];
+            const float* k[16];
+            for (std::size_t ch = 0; ch < audio.size(); ++ch)
+                p[ch] = audio[ch].data() + at;
+            if (key != nullptr)
+            {
+                for (std::size_t ch = 0; ch < key->size(); ++ch)
+                    k[ch] = (*key)[ch].data() + at;
+                chain.process (p, static_cast<int> (audio.size()), n, k, static_cast<int> (key->size()));
+            }
+            else
+            {
+                chain.process (p, static_cast<int> (audio.size()), n);
+            }
+        }
+    }
+
+    void keySection()
+    {
+        out << "## External key\n\n"
+            << "Key Input (new, off by default): the limiter also listens to a second signal, the key, from the host's side-chain. "
+            << "The slow stage reads the larger of the two levels and turns the key down with the audio; the key then goes through "
+            << "its own copy of the oversampling filters, and the fast stage takes the lower of the gain the audio needs and the gain "
+            << "the key would need. The key only ever adds gain reduction, and the clipper and safety stage never see it, so the "
+            << "ceiling holds whatever the key does. Latency is unchanged.\n\n";
+
+        // Ceiling, with an unrelated torture key.
+        out << "Ceiling with an unrelated key: torture audio and an independent torture key (both up to +30 dB over full scale), "
+            << "Key Gain −3 dB, 44.1 kHz, 10 s per mode, ceiling −1 dB; true peak on a 32× grid.\n\n"
+            << "| Mode | Max sample peak (dB) | Sample overs | Max true peak (dB) | True-peak overs |\n|---|---|---|---|---|\n";
+        const double sampleRate = 44100.0;
+        std::vector<std::pair<std::string, LimiterChain::Settings>> modes;
+        for (int os : { 1, 4, 32 })
+            for (int tp : { 0, 8 })
+            {
+                auto s = styleSettings ("Clear");
+                s.oversampling = os;
+                s.truePeak = tp > 0;
+                modes.emplace_back ("Clear, " + modeName (s), s);
+            }
+        for (const char* style : { "Dense", "Rounded" })
+            modes.emplace_back (std::string (style) + ", " + modeName (styleSettings (style)), styleSettings (style));
+        {
+            auto s = styleSettings ("Clear");
+            s.tightTruePeak = true;
+            modes.emplace_back ("Clear, " + modeName (s), s);
+        }
+        for (auto& [name, s] : modes)
+        {
+            s.keyGain = std::pow (10.0, -3.0 / 20.0);
+            LimiterChain chain;
+            chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+            chain.setSettings (s);
+            std::mt19937 random (static_cast<unsigned> (s.oversampling * 17 + s.truePeak + static_cast<int> (100 * s.ride + 10 * s.clipBalance)));
+            auto audio = keel::test::makeTorture (2, static_cast<int> (10.0 * sampleRate), sampleRate, random);
+            auto key = keel::test::makeTorture (2, static_cast<int> (10.0 * sampleRate), sampleRate, random);
+            keel::test::appendSilence (audio, 4000);
+            keel::test::appendSilence (key, 4000);
+            runWithKey (chain, audio, &key);
+
+            const auto ceiling = static_cast<float> (s.ceiling);
+            long overs = 0;
+            for (const auto& channel : audio)
+                for (float v : channel)
+                    overs += std::abs (v) > ceiling ? 1 : 0;
+            out << "| " << name << " | " << db (keel::test::samplePeak (audio) / ceiling, 3) << " | " << overs << " | ";
+            check (overs == 0, "sample overs with a key in " + name);
+            if (s.truePeak)
+            {
+                const float tp = truePeakOf (audio, 32);
+                out << db (tp / ceiling, 3) << " | " << (tp > ceiling * 1.0000115f ? "**yes**" : "0") << " |\n";
+                check (tp <= ceiling * 1.0000115f, "true-peak overs with a key in " + name);
+            }
+            else
+            {
+                out << "n/a | n/a |\n";
+            }
+        }
+        out << "\n";
+
+        // The audio as its own key: bit for bit what the chain does without one.
+        out << "The audio as its own key (torture material, 10 s): bit for bit the same output as no key when the key hears "
+            << "what the audio's own detection hears: no clipper between the input and the fast stage, region weights and M/S "
+            << "link neutral, stereo link 100 % (the key counts full-band and turns every channel down together). The key is "
+            << "turned down by the same ride and filtered by the same filters. A silent key is the same as none in every mode.\n\n"
+            << "| Mode | Audio as key: identical | Silent key: identical |\n|---|---|---|\n";
+        for (double ride : { 0.0, 0.4 })
+            for (int os : { 1, 4, 32 })
+            {
+                auto s = styleSettings ("Clear");
+                s.oversampling = os;
+                s.ride = ride;
+                std::mt19937 random (static_cast<unsigned> (os * 5 + 3));
+                const auto input = keel::test::makeTorture (2, static_cast<int> (10.0 * sampleRate), sampleRate, random);
+                const auto silence = keel::test::makeBuffer (2, static_cast<int> (input[0].size()));
+                Buffer plain = input, self = input, silent = input;
+                for (auto* run : { &plain, &self, &silent })
+                {
+                    LimiterChain chain;
+                    chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+                    chain.setSettings (s);
+                    runWithKey (chain, *run, run == &plain ? nullptr : (run == &self ? &input : &silence));
+                }
+                const bool sameSelf = plain == self, sameSilent = plain == silent;
+                out << "| Clear" << (ride > 0.0 ? ", ride 40 %" : "") << ", " << modeName (s) << " | " << (sameSelf ? "yes" : "**no**")
+                    << " | " << (sameSilent ? "yes" : "**no**") << " |\n";
+                check (sameSelf && sameSilent, "key identity");
+            }
+        for (const char* style : { "Steady Bass", "Wide", "Rounded" })
+        {
+            // Not identical by design (weighted or unlinked detection, or a clipper); the silent key still is.
+            const auto s = styleSettings (style);
+            std::mt19937 random (41);
+            const auto input = keel::test::makeTorture (2, static_cast<int> (10.0 * sampleRate), sampleRate, random);
+            const auto silence = keel::test::makeBuffer (2, static_cast<int> (input[0].size()));
+            Buffer plain = input, self = input, silent = input;
+            for (auto* run : { &plain, &self, &silent })
+            {
+                LimiterChain chain;
+                chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+                chain.setSettings (s);
+                runWithKey (chain, *run, run == &plain ? nullptr : (run == &self ? &input : &silence));
+            }
+            const bool sameSilent = plain == silent;
+            out << "| " << style << ", " << modeName (s) << " | no (by design) | " << (sameSilent ? "yes" : "**no**") << " |\n";
+            check (sameSilent && keel::test::samplePeak (self) <= static_cast<float> (s.ceiling), std::string ("silent key in ") + style);
+        }
+        out << "\n";
+
+        // Linking two stems: each limited on its own, then each keyed by their sum.
+        out << "Two stems limited by two instances, as when a drum bus and a music bus are limited separately and summed: the "
+            << "drum loop and a sustained sum of sines (16 kHz band, music-like) a little quieter, at levels where their sum is "
+            << "6 dB over the ceiling, the drums alone a few dB over and the music alone under. *Gain mismatch* is the difference "
+            << "between the two instances' gains, sample by sample (0 dB: they move as one, so the stems keep their balance). "
+            << "Keyed, each instance hears the sum of both stems. Clear style otherwise, 48 kHz, 8 s.\n\n"
+            << "| Instances | Drums gain reduction, max (dB) | Music gain reduction, max (dB) | Gain mismatch, max (dB) | Gain mismatch, mean while limiting (dB) | Sum of the two outputs, max sample peak (dB re ceiling) |\n"
+            << "|---|---|---|---|---|---|\n";
+        {
+            const double rate = 48000.0;
+            const int length = static_cast<int> (rate * 8.0);
+            auto drums = keel::test::makeDrumLoop (2, length, rate);
+            std::mt19937 random (29);
+            auto music = keel::test::makeBandLimited (2, length, rate, 16000.0, 1.0, random);
+            scale (music, 0.6 / keel::test::samplePeak (music));
+            auto sum = drums;
+            for (std::size_t ch = 0; ch < 2; ++ch)
+                for (std::size_t n = 0; n < sum[ch].size(); ++n)
+                    sum[ch][n] += music[ch][n];
+            const auto s = styleSettings ("Clear");
+            const double drive = 2.0 * s.ceiling / keel::test::samplePeak (sum); // the sum 6 dB over
+            scale (drums, drive);
+            scale (music, drive);
+            scale (sum, drive);
+
+            for (bool keyed : { false, true })
+            {
+                Buffer outDrums = drums, outMusic = music;
+                std::vector<float> gainDrums, gainMusic;
+                for (auto* stem : { &outDrums, &outMusic })
+                {
+                    LimiterChain chain;
+                    chain.prepare (rate, 2, 512, 0.005, 0.1);
+                    chain.setSettings (s);
+                    const int latency = chain.getLatencySamples();
+                    auto key = sum;
+                    keel::test::appendSilence (*stem, latency);
+                    keel::test::appendSilence (key, latency);
+                    auto& gains = stem == &outDrums ? gainDrums : gainMusic;
+                    // One sample at a time, to read each sample's gain.
+                    for (std::size_t n = 0; n < (*stem)[0].size(); ++n)
+                    {
+                        float* p[] = { (*stem)[0].data() + n, (*stem)[1].data() + n };
+                        const float* k[] = { key[0].data() + n, key[1].data() + n };
+                        if (keyed)
+                            chain.process (p, 2, 1, k, 2);
+                        else
+                            chain.process (p, 2, 1);
+                        gains.push_back (chain.getCurrentGain());
+                    }
+                    for (auto& channel : *stem)
+                        channel.erase (channel.begin(), channel.begin() + latency);
+                    check (keel::test::samplePeak (*stem) <= static_cast<float> (s.ceiling), "stem ceiling");
+                }
+
+                double worstDrums = 0.0, worstMusic = 0.0, worstMismatch = 0.0, mismatchSum = 0.0;
+                long limiting = 0;
+                for (std::size_t n = static_cast<std::size_t> (rate); n + edgeSamples < gainDrums.size(); ++n)
+                {
+                    const double d = -20.0 * std::log10 (gainDrums[n]), m = -20.0 * std::log10 (gainMusic[n]);
+                    worstDrums = std::max (worstDrums, d);
+                    worstMusic = std::max (worstMusic, m);
+                    worstMismatch = std::max (worstMismatch, std::abs (d - m));
+                    if (d > 0.01 || m > 0.01)
+                    {
+                        mismatchSum += std::abs (d - m);
+                        ++limiting;
+                    }
+                }
+
+                float sumPeak = 0.0f;
+                for (std::size_t ch = 0; ch < 2; ++ch)
+                    for (std::size_t n = static_cast<std::size_t> (rate); n + edgeSamples < outDrums[ch].size(); ++n)
+                        sumPeak = std::max (sumPeak, std::abs (outDrums[ch][n] + outMusic[ch][n]));
+
+                out << "| " << (keyed ? "Keyed by the sum of both stems" : "Each on its own") << " | " << fixed (worstDrums, 1) << " | "
+                    << fixed (worstMusic, 1) << " | " << fixed (worstMismatch, 2) << " | " << fixed (mismatchSum / std::max (limiting, 1L), 2)
+                    << " | " << db (sumPeak / s.ceiling, 2) << " |\n";
+            }
         }
         out << "\n";
     }
@@ -1501,6 +1741,7 @@ int main (int argc, char** argv)
     tightSection();
     dcFilterSection();
     lookaheadSection();
+    keySection();
     clipperSection();
     meterSection();
     deliverySection();
