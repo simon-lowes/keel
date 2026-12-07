@@ -353,28 +353,28 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 
 | Mode | CPU (one core) |
 |---|---|
-| No oversampling, sample peak | 0.17 % |
-| No oversampling, true peak 8× | 0.90 % |
-| 2× oversampling, sample peak | 0.81 % |
-| 2× oversampling, true peak 8× | 1.41 % |
-| 4× oversampling, sample peak | 1.45 % |
-| 4× oversampling, true peak 8× | 2.05 % |
-| 8× oversampling, sample peak | 2.49 % |
-| 8× oversampling, true peak 8× | 3.10 % |
-| 16× oversampling, sample peak | 4.55 % |
-| 16× oversampling, true peak 8× | 5.16 % |
-| 32× oversampling, sample peak | 8.87 % |
-| 32× oversampling, true peak 8× | 9.42 % |
-| 4× oversampling, true peak 8×, Forward style (clipper on) | 2.48 % |
-| 4× oversampling, true peak 8×, Dense style (slow stage on) | 2.59 % |
-| 4× oversampling, true peak 8×, fine peaks | 2.29 % |
-| 4× oversampling, true peak 8×, tight | 2.24 % |
-| 4× oversampling, true peak 16×, tight | 2.87 % |
-| 4× oversampling, true peak 16× | 2.57 % |
-| 4× oversampling, true peak 8×, DC filter | 2.07 % |
-| 4× oversampling, true peak 8×, Rounded style (clipper takes most peaks) | 2.49 % |
-| 4× oversampling, true peak 8×, lookahead 1.5 ms | 2.05 % |
-| Distortion readout alone (plug-in meter, beside any mode) | 0.12 % |
+| No oversampling, sample peak | 0.30 % |
+| No oversampling, true peak 8× | 1.28 % |
+| 2× oversampling, sample peak | 1.27 % |
+| 2× oversampling, true peak 8× | 2.01 % |
+| 4× oversampling, sample peak | 2.18 % |
+| 4× oversampling, true peak 8× | 2.92 % |
+| 8× oversampling, sample peak | 3.78 % |
+| 8× oversampling, true peak 8× | 4.53 % |
+| 16× oversampling, sample peak | 6.88 % |
+| 16× oversampling, true peak 8× | 7.60 % |
+| 32× oversampling, sample peak | 13.28 % |
+| 32× oversampling, true peak 8× | 14.00 % |
+| 4× oversampling, true peak 8×, Forward style (clipper on) | 3.52 % |
+| 4× oversampling, true peak 8×, Dense style (slow stage on) | 3.66 % |
+| 4× oversampling, true peak 8×, fine peaks | 3.21 % |
+| 4× oversampling, true peak 8×, tight | 3.12 % |
+| 4× oversampling, true peak 16×, tight | 3.77 % |
+| 4× oversampling, true peak 16× | 3.36 % |
+| 4× oversampling, true peak 8×, DC filter | 2.90 % |
+| 4× oversampling, true peak 8×, Rounded style (clipper takes most peaks) | 3.51 % |
+| 4× oversampling, true peak 8×, lookahead 1.5 ms | 2.94 % |
+| Distortion readout alone (plug-in meter, beside any mode) | 0.09 % |
 
 ## Objective perceptual score (ViSQOL)
 
