@@ -99,6 +99,8 @@ namespace
             name += ", tight";
         if (s.dcFilter)
             name += ", DC filter";
+        if (s.lookaheadSeconds > 0.0)
+            name += ", lookahead " + fixed (1000.0 * s.lookaheadSeconds, 1) + " ms";
         if (s.clipBalance > 0.0)
             name += ", clipper " + fixed (100.0 * s.clipBalance, 0) + " % (knee " + fixed (100.0 * s.clipKnee, 0) + " %)";
         return name;
@@ -174,6 +176,19 @@ namespace
                 modes.push_back (s);
             }
 
+        // A shorter look-ahead (new Lookahead control) with each kind of safety stage, down to
+        // the control's shortest, where Clear's 1.5 ms attack is capped to fit.
+        for (double lookahead : { 0.0001, 0.0015 })
+            for (int os : { 1, 4, 32 })
+                for (int tp : { 0, 8 })
+                {
+                    auto s = styleSettings ("Clear");
+                    s.oversampling = os;
+                    s.truePeak = tp > 0;
+                    s.lookaheadSeconds = lookahead;
+                    modes.push_back (s);
+                }
+
         const double sampleRate = 44100.0;
         for (const auto& s : modes)
         {
@@ -242,6 +257,12 @@ namespace
                 modes.push_back (mode (os, tp));
         modes.push_back (mode (4, 8));
         modes.back().finePeaks = true;
+        for (double lookahead : { 0.0001, 0.0015, 0.003 })
+            for (int os : { 1, 4 })
+            {
+                modes.push_back (mode (os, 8));
+                modes.back().lookaheadSeconds = lookahead;
+            }
 
         for (const auto& s : modes)
             {
@@ -948,6 +969,63 @@ namespace
     }
 
     //==========================================================================
+    void lookaheadSection()
+    {
+        out << "## Lookahead\n\n"
+            << "The fast stage's look-ahead (new Lookahead control; 5 ms, the most, is the default and how Keel always played). "
+            << "It sets most of the latency, and how long before a peak the gain starts to move: the stage takes the lowest gain "
+            << "needed over the look-ahead window, then smooths it over the attack. Clear style otherwise (attack 1.5 ms, so at "
+            << "0.5 and 0.1 ms the attack is capped to the look-ahead), 4× oversampling, true peak 8×, ceiling −1 dB, 48 kHz; "
+            << "latency at 44.1 kHz. Drum loop 8 dB over and tones 6 dB over, same methods as above.\n\n"
+            << "| Lookahead | Latency | Drum loop: loudness gained | crest factor | envelope error | THD+N 1 kHz | THD+N 40 Hz "
+            << "| SMPTE IMD | Twin tone all other |\n|---|---|---|---|---|---|---|---|---|\n";
+        const double sampleRate = 48000.0;
+        const int samples = keel::test::imdFftSize * 3 + edgeSamples;
+        const auto dry = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate);
+        const auto skip = static_cast<std::size_t> (sampleRate);
+
+        for (double ms : { 5.0, 3.0, 1.5, 0.5, 0.1 })
+        {
+            auto s = styleSettings ("Clear");
+            s.lookaheadSeconds = ms == 5.0 ? 0.0 : ms / 1000.0;
+
+            LimiterChain at44;
+            at44.prepare (44100.0, 2, 512, 0.005, 0.1);
+            at44.setSettings (s);
+            const int latency = at44.getLatencySamples();
+
+            auto reference = dry;
+            scale (reference, s.ceiling);
+            auto input = dry;
+            scale (input, s.ceiling * std::pow (10.0, 8.0 / 20.0));
+            const auto output = processAligned (s, input, sampleRate);
+            check (keel::test::samplePeak (output) <= static_cast<float> (s.ceiling), "ceiling in lookahead drum test");
+            const double gained = keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate);
+            const double envelope = keel::test::envelopeErrorDb (input, output, sampleRate, skip);
+
+            const double over6 = s.ceiling * std::pow (10.0, 6.0 / 20.0);
+            auto thd = [&] (double f)
+            {
+                auto buffer = keel::test::makeSine (2, static_cast<int> (sampleRate * 3), sampleRate, f, over6);
+                buffer = processAligned (s, buffer, sampleRate);
+                return keel::test::thdPlusNoiseDb (buffer[0], static_cast<std::size_t> (sampleRate * 2), sampleRate, f);
+            };
+            auto smpte = keel::test::makeTwoTone (2, samples, sampleRate, 60.0, 0.8 * over6, 7000.0, 0.2 * over6);
+            smpte = processAligned (s, smpte, sampleRate);
+            auto twin = keel::test::makeTwoTone (2, samples, sampleRate, 19000.0, 0.5 * over6, 20000.0, 0.5 * over6);
+            twin = processAligned (s, twin, sampleRate);
+
+            out << "| " << fixed (ms, 1) << " ms" << (ms == 5.0 ? " (default)" : "") << " | " << latency << " samples ("
+                << fixed (1000.0 * latency / 44100.0, 2) << " ms) | " << fixed (gained, 2) << " LU | "
+                << fixed (keel::test::crestFactorDb (output, skip), 2) << " dB | " << fixed (envelope, 2) << " dB | "
+                << fixed (thd (1000.0), 1) << " dB | " << fixed (thd (40.0), 1) << " dB | "
+                << fixed (keel::test::smpteImdDb (smpte[0], sampleRate, 60.0, 7000.0), 1) << " dB | "
+                << fixed (keel::test::twinToneImd (twin[0], sampleRate, 19000.0, 20000.0).everything, 1) << " dB |\n";
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
     void cpuSection (double seconds)
     {
         out << "## CPU\n\n"
@@ -1013,6 +1091,11 @@ namespace
             row (modeName (s), s);
         }
         row ("4× oversampling, true peak 8×, Rounded style (clipper takes most peaks)", styleSettings ("Rounded"));
+        {
+            auto s = styleSettings ("Clear");
+            s.lookaheadSeconds = 0.0015;
+            row (modeName (s), s);
+        }
         {
             // The plug-in's Distortion readout runs beside the chain, on the input and the master.
             keel::DistortionMeter meter;
@@ -1309,6 +1392,7 @@ namespace
             std::string style;
             double overDb;
             bool finePeaks = false, tight = false, clipOnly = false, same = false;
+            double lookaheadSeconds = 0.0;
         };
         const std::vector<Row> rows {
             { "Reference against itself", "Clear", 0.0, false, false, false, true },
@@ -1327,6 +1411,7 @@ namespace
             { "Rounded, 12 dB over", "Rounded", 12.0 },
             // Drive found per signal so the loudness gained equals Clear's at 8 dB over.
             { "Rounded at Clear's 8 dB loudness gained", "Rounded", -1.0 },
+            { "Clear + Lookahead 1.5 ms, 8 dB over", "Clear", 8.0, false, false, false, false, 0.0015 },
         };
 
         int index = 0;
@@ -1339,6 +1424,7 @@ namespace
                 auto s = styleSettings (row.style);
                 s.finePeaks = row.finePeaks;
                 s.tightTruePeak = row.tight;
+                s.lookaheadSeconds = row.lookaheadSeconds;
 
                 auto reference = dry;
                 scale (reference, s.ceiling);
@@ -1414,6 +1500,7 @@ int main (int argc, char** argv)
     finePeaksSection();
     tightSection();
     dcFilterSection();
+    lookaheadSection();
     clipperSection();
     meterSection();
     deliverySection();

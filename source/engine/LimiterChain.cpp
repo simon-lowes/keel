@@ -31,7 +31,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
 
     // The look-ahead is a whole number of base-rate samples at every factor, so
     // the total latency is too.
-    lookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
+    maxLookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
 
     dcFilter.prepare (sampleRate, channelCount);
     slowStage.prepare (sampleRate);
@@ -42,7 +42,7 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     for (int i = 0; i < static_cast<int> (peakStages.size()); ++i)
     {
         const double rate = sampleRate * (1 << i);
-        const double lookahead = static_cast<double> (lookaheadBase << i) / rate;
+        const double lookahead = static_cast<double> (maxLookaheadBase << i) / rate;
         // Oversampled by 2^i, the signal (base band) moves at most pi / 2^i per sample.
         peakStages[static_cast<std::size_t> (i)].prepare (rate, channelCount, lookahead, maxHoldSeconds, 3.141592653589793 / (1 << i));
     }
@@ -86,7 +86,8 @@ void LimiterChain::setSettings (const Settings& newSettings) noexcept
 {
     const bool structural = newSettings.oversampling != settings.oversampling
                          || newSettings.truePeak != settings.truePeak
-                         || (newSettings.truePeak && newSettings.truePeakFactor != settings.truePeakFactor);
+                         || (newSettings.truePeak && newSettings.truePeakFactor != settings.truePeakFactor)
+                         || lookaheadFor (newSettings) != lookaheadFor (settings);
     settings = newSettings;
     applySettings (structural || peak == nullptr);
 }
@@ -99,7 +100,10 @@ void LimiterChain::applySettings (bool structural) noexcept
     if (structural)
     {
         oversampler.setFactor (settings.oversampling);
-        peak = &peakStages[static_cast<std::size_t> (factorIndex (settings.oversampling))];
+        const int index = factorIndex (settings.oversampling);
+        peak = &peakStages[static_cast<std::size_t> (index)];
+        // A whole number of base-rate samples at every factor, as in prepare().
+        peak->setLookahead (static_cast<double> (lookaheadFor (settings) << index) / (sampleRate * (1 << index)));
         peak->reset();
         safety = safetyActive (settings) ? &safetyStages[static_cast<std::size_t> (detectorIndex (safetyFactor (settings)))] : nullptr;
         if (safety != nullptr)
@@ -172,10 +176,17 @@ double LimiterChain::clipThresholdFor (const Settings& s) noexcept
     return std::pow (10.0, clipRangeDb * (1.0 - balance) / 20.0);
 }
 
+int LimiterChain::lookaheadFor (const Settings& s) const noexcept
+{
+    if (s.lookaheadSeconds <= 0.0)
+        return maxLookaheadBase;
+    return std::clamp (static_cast<int> (std::lround (s.lookaheadSeconds * sampleRate)), 1, maxLookaheadBase);
+}
+
 int LimiterChain::latencyFor (const Settings& candidate) const noexcept
 {
     const int factor = 1 << factorIndex (candidate.oversampling);
-    int latency = oversampler.latencyForFactor (factor) + lookaheadBase;
+    int latency = oversampler.latencyForFactor (factor) + lookaheadFor (candidate);
     if (safetyActive (candidate))
         latency += safetyStages[static_cast<std::size_t> (detectorIndex (safetyFactor (candidate)))].getLatencySamples();
     return latency;

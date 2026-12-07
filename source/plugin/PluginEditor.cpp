@@ -121,6 +121,7 @@ namespace keel
             { ids::punchDensity, "Punch / Density: left lets hits stand out; right keeps the level up between them. Moves the timing controls." },
             { ids::lowEndStability, "Low-end Stability: up keeps bass steady, clean and centred; down lets bass push the limiter." },
             { ids::edge, "Edge: up hands more peaks to a hard clipper for a forward, brighter edge; down is smoother." },
+            { ids::lookahead, "Lookahead: how far ahead peaks are seen, and most of the latency. Shorter starts the gain moving later, for less latency and a little more punch; attack can't be longer than it." },
             { ids::attack, "Attack: how gently the gain moves into a peak. Longer is smoother; shorter keeps hits sharper." },
             { ids::hold, "Hold: keeps the gain down a moment after a peak before releasing. Steadies dense material." },
             { ids::release, "Release: how fast the gain recovers after a peak. Faster is louder and denser, slower more open." },
@@ -173,7 +174,7 @@ namespace keel
 
         // Advanced, in display order.
         for (const auto& [id, name] : std::initializer_list<std::pair<const char*, const char*>> {
-                 { ids::attack, "Attack" }, { ids::hold, "Hold" }, { ids::release, "Release" },
+                 { ids::lookahead, "Lookahead" }, { ids::attack, "Attack" }, { ids::hold, "Hold" }, { ids::release, "Release" },
                  { ids::releaseAdapt, "Release Adapt" }, { ids::ride, "Ride" },
                  { ids::clipBalance, "Clip Balance" }, { ids::clipKnee, "Clip Knee" },
                  { ids::lowEndHold, "Low-end Hold" }, { ids::lowBandLink, "Low-band Link" },
@@ -673,19 +674,20 @@ namespace keel
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
 
-        // Advanced panel: two rows of seven.
+        // Advanced panel: timing and clipper (eight) above, low end and detection (seven) below.
         advancedArea = { 0, compactHeight - 30, getWidth(), advancedHeight - compactHeight };
         auto rows = advancedArea.reduced (16, 10);
         auto top = rows.removeFromTop (rows.getHeight() / 2);
         auto bottom = rows;
-        const int cell = top.getWidth() / 7;
+        const int topCell = top.getWidth() / 8;
+        const int cell = bottom.getWidth() / 7;
 
-        groupAreas[0] = top.withWidth (cell * 5);
-        groupAreas[1] = top.withTrimmedLeft (cell * 5);
+        groupAreas[0] = top.withWidth (topCell * 6);
+        groupAreas[1] = top.withTrimmedLeft (topCell * 6);
         groupAreas[2] = bottom.withWidth (cell * 2);
         groupAreas[3] = bottom.withTrimmedLeft (cell * 2);
 
-        layoutKnobRow (top.withTrimmedTop (16), { ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
+        layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::msLink });
 
         help.setBounds (12, getHeight() - 28, getWidth() - 24, 26);

@@ -729,3 +729,103 @@ TEST_CASE ("Distortion readout leaves out what the DC filter does on purpose", "
     playTone (processor, 3.0, 0.1f, 30.0);
     CHECK (processor.meters.distortion.load() < -100.0f);
 }
+
+TEST_CASE ("Lookahead is 5 ms by default and in sessions saved before it existed", "[plugin][state][lookahead]")
+{
+    keel::KeelProcessor source;
+    CHECK (value (source, keel::ids::lookahead) == 5.0f);
+
+    // A session from before the parameter: its state has no entry for it.
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    int removed = 0;
+    for (auto* child = xml->getFirstChildElement(); child != nullptr;)
+    {
+        auto* next = child->getNextElement();
+        if (child->getStringAttribute ("id") == keel::ids::lookahead)
+        {
+            xml->removeChildElement (child, true);
+            ++removed;
+        }
+        child = next;
+    }
+    REQUIRE (removed == 1);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    keel::KeelProcessor restored;
+    set (restored, keel::ids::lookahead, 0.5f);
+    restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+    CHECK (value (restored, keel::ids::lookahead) == 5.0f);
+}
+
+TEST_CASE ("Lookahead: the default plays exactly as before; shorter cuts the latency by the difference", "[plugin][lookahead]")
+{
+    keel::KeelProcessor before, shorter;
+    set (before, keel::ids::input, 9.0f);
+    set (shorter, keel::ids::input, 9.0f);
+    prepare (before);
+    prepare (shorter);
+    const int fullLatency = before.getLatencySamples();
+    // As shipped: 4x oversampling, true peak 8x, 5 ms look-ahead (240 samples at 48 kHz).
+    CHECK (before.currentLatency() == fullLatency);
+
+    set (shorter, keel::ids::lookahead, 1.5f);
+    juce::AudioBuffer<float> a (2, 512), b (2, 512);
+    juce::MidiBuffer midi;
+    juce::Random random (11);
+    float peak = 0.0f;
+    for (int block = 0; block < 200; ++block)
+    {
+        for (int i = 0; i < 512; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float x = 0.9f * (random.nextFloat() * 2.0f - 1.0f);
+                a.setSample (ch, i, x);
+                b.setSample (ch, i, x);
+            }
+        before.processBlock (a, midi);
+        shorter.processBlock (b, midi);
+        peak = juce::jmax (peak, b.getMagnitude (0, 512), b.getMagnitude (1, 512));
+    }
+    CHECK (shorter.currentLatency() == fullLatency - (240 - 72)); // 1.5 ms is 72 samples at 48 kHz
+    CHECK (peak <= static_cast<float> (juce::Decibels::decibelsToGain (-1.0)));
+
+    // A default processor and one whose Lookahead was moved and put back play identically.
+    keel::KeelProcessor plain, roundTrip;
+    set (roundTrip, keel::ids::lookahead, 0.3f);
+    set (roundTrip, keel::ids::lookahead, 5.0f);
+    for (auto* p : { &plain, &roundTrip })
+    {
+        set (*p, keel::ids::input, 9.0f);
+        prepare (*p);
+    }
+    for (int block = 0; block < 100; ++block)
+    {
+        for (int i = 0; i < 512; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float x = 0.9f * (random.nextFloat() * 2.0f - 1.0f);
+                a.setSample (ch, i, x);
+                b.setSample (ch, i, x);
+            }
+        plain.processBlock (a, midi);
+        roundTrip.processBlock (b, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 512; ++i)
+                REQUIRE (a.getSample (ch, i) == b.getSample (ch, i));
+    }
+}
+
+TEST_CASE ("Choosing a style leaves Lookahead where it is", "[plugin][styles][lookahead]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::lookahead, 2.0f);
+    for (const auto& style : keel::styles())
+    {
+        keel::applyStyle (style, processor.parameters);
+        CHECK_THAT (value (processor, keel::ids::lookahead), WithinAbs (2.0, 0.01));
+    }
+}

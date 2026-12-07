@@ -126,6 +126,20 @@ Switching it on fades the offset out as the filter settles (−60 dB in about
 passes untouched, bit for bit. Delta then includes the offset it took away.
 Measured in the report's "DC filter" section.
 
+## Lookahead (Advanced, Timing; `source/engine/PeakLimiter.h`)
+
+0.1 to 5 ms; 5 ms, the most, is the default and how Keel always played, so
+earlier sessions load and sound the same. Not part of any style: choosing a
+style leaves it where it is. The fast stage takes the lowest gain needed over
+the look-ahead window and smooths it over the attack, so a shorter look-ahead
+starts the gain moving later before each peak and cuts the latency by the
+difference (as shipped at 44.1 kHz: 10.02 ms at 5 ms, 6.51 ms at 1.5 ms,
+5.10 ms at 0.1 ms). An attack longer than the look-ahead is shortened to fit,
+which is where distortion comes back (THD+N on a 1 kHz tone 6 dB over:
+−147.7 dB at 0.5 ms and up, −65.7 dB at 0.1 ms). A shortened look-ahead is
+bit for bit the limiter prepared that short, so the ceiling guarantee and
+exact latency hold; tested, and measured in the report's "Lookahead" section.
+
 ## Measurements
 
 `tools/measure` writes `docs/measurements/report.md`: ceiling overs in every

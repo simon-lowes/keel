@@ -43,7 +43,8 @@ namespace keel
 
     Everything for every oversampling factor and detector is built in prepare(),
     so switching between them later allocates nothing. Latency is exact and
-    changes with the factor and the true-peak setting.
+    changes with the factor, the true-peak setting and the look-ahead (which
+    prepare() sets the longest of and Settings::lookaheadSeconds can shorten).
 */
 class LimiterChain
 {
@@ -51,6 +52,10 @@ public:
     struct Settings
     {
         double ceiling = 1.0;         // linear
+        // How far ahead the fast stage sees, and so the latency: 0 (or anything at or
+        // above it) is the full look-ahead given to prepare(), how Keel always played;
+        // shorter cuts latency and caps the attack at the look-ahead (see PeakLimiter).
+        double lookaheadSeconds = 0.0;
         double attackSeconds = 0.0015;
         double holdSeconds = 0.0;
         double releaseSeconds = 0.05;
@@ -142,6 +147,9 @@ public:
     std::uint64_t getSafetyCatches() const noexcept;
 
 private:
+    /** Look-ahead in base-rate samples for these settings (1 to the prepared length). */
+    int lookaheadFor (const Settings& s) const noexcept;
+
     static int factorIndex (int factor) noexcept;   // 1, 2, 4, 8, 16, 32 -> 0..5
     static int detectorIndex (int factor) noexcept; // 1, 4, 8, 16 -> 0..3
     bool safetyActive (const Settings& s) const noexcept { return s.truePeak || s.oversampling > 1; }
@@ -150,7 +158,7 @@ private:
     void applySettings (bool structural) noexcept;
 
     double sampleRate = 44100.0;
-    int channelCount = 1, maxBlock = 512, lookaheadBase = 1;
+    int channelCount = 1, maxBlock = 512, maxLookaheadBase = 1;
 
     Settings settings;
     DcFilter dcFilter;

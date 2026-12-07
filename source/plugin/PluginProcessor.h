@@ -47,7 +47,7 @@ public:
         values themselves are always read by ID, so adding parameters needs no bump). */
     static constexpr int stateVersion = 1;
 
-    /** Fixed look-ahead, so latency never changes while playing. */
+    /** The longest look-ahead, and the Lookahead control's default (how Keel always played). */
     static constexpr double lookaheadSeconds = 0.005;
     static constexpr double maxHoldSeconds = 0.1;
 
@@ -129,6 +129,7 @@ private:
     std::atomic<float>* finePeaksParam = nullptr;
     std::atomic<float>* tightTruePeakParam = nullptr;
     std::atomic<float>* dcFilterParam = nullptr;
+    std::atomic<float>* lookaheadParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };
