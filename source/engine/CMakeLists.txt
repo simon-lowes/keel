@@ -7,6 +7,7 @@ add_library(keel_engine STATIC
     Dither.cpp
     LimiterChain.cpp
     ListenStage.cpp
+    LoudnessAim.cpp
     LoudnessMeter.cpp
     Macros.cpp
     Oversampler.cpp

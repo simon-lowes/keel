@@ -145,6 +145,8 @@ namespace keel
             { ids::dcFilter, "DC filter: removes any DC offset before limiting, so both halves of the wave reach the ceiling alike. Leaves everything from 20 Hz up within 0.02 dB." },
             { ids::keyInput, "Key input: the limiter also listens to the side-chain input and turns the master down when the key goes over the ceiling. Never turns it up; the ceiling still holds. Route a signal to Keel's side-chain in your host." },
             { ids::keyGain, "Key gain: how loud the key counts. Up makes the key pull the master down sooner; down makes it count less." },
+            { ids::aim, "Aim: moves Input until the master's integrated loudness reaches the target, then holds. Play the whole song (Reset the meters first to aim from the start); it never moves anything but Input." },
+            { ids::aimTarget, "Aim target: the integrated loudness Aim steers the master to, in LUFS." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::deliveryTarget, "Custom target: the integrated loudness your delivery asks for, in LUFS." },
             { ids::deliveryTolerance, "Custom tolerance: how far either side of the target still complies, in LU. 0 means the target exactly, as displayed." },
@@ -208,6 +210,24 @@ namespace keel
         keyInputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::keyInput, keyInput);
         keyInput.getProperties().set (helpProperty, explanationFor (ids::keyInput));
         controls[ids::keyInput] = &keyInput;
+
+        addAndMakeVisible (aim);
+        aimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::aim, aim);
+        aim.getProperties().set (helpProperty, explanationFor (ids::aim));
+        controls[ids::aim] = &aim;
+
+        addAndMakeVisible (aimTarget);
+        aimTarget.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 0, 0);
+        aimTarget.setColour (juce::Slider::trackColourId, colours::accent.withAlpha (0.22f));
+        aimTarget.setColour (juce::Slider::backgroundColourId, colours::panel);
+        aimTarget.setColour (juce::Slider::textBoxOutlineColourId, colours::outline);
+        aimTarget.setColour (juce::Slider::textBoxTextColourId, colours::text);
+        aimTargetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.parameters, ids::aimTarget, aimTarget);
+        aimTarget.textFromValueFunction = [] (double v) { return juce::String (v, 1) + " LUFS"; };
+        aimTarget.valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("-0123456789.").getDoubleValue(); };
+        aimTarget.updateText();
+        aimTarget.getProperties().set (helpProperty, explanationFor (ids::aimTarget));
+        controls[ids::aimTarget] = &aimTarget;
 
         addCombo (oversampling, ids::oversampling, oversamplingAttachment);
         addCombo (truePeakGrid, ids::truePeakGrid, gridAttachment);
@@ -517,6 +537,16 @@ namespace keel
             status << "Delta: hearing what's taken away";
         if (previewChoice != 0 && mode != 2)
             status << (status.isEmpty() ? "" : "  |  ") << "Preview " << juce::String (processor.meters.previewGain.load(), 1) << " dB";
+        if (processor.parameters.getRawParameterValue (ids::aim)->load() > 0.5f)
+        {
+            using State = KeelProcessor::AimState;
+            const auto state = processor.aimState.load();
+            const juce::String gain = juce::String (processor.aimGainDb.load(), 2);
+            status << (status.isEmpty() ? "" : "  |  ") << "Aim: "
+                   << (state == State::settled ? "on target, Input " + gain + " dB"
+                       : state == State::atLimit ? "can't reach, Input at " + gain + " dB"
+                                                 : "measuring, Input " + gain + " dB");
+        }
         listenStatus.setText (status, juce::dontSendNotification);
 
         const float tp = processor.meters.truePeak.load();
@@ -652,7 +682,9 @@ namespace keel
         latency.setBounds (getWidth() - 340, 10, 222, 26);
 
         // Main controls.
-        layoutKnobRow ({ 16, 56, 240, 150 }, { ids::input, ids::ceiling });
+        layoutKnobRow ({ 16, 56, 240, 136 }, { ids::input, ids::ceiling });
+        aim.setBounds (24, 194, 64, 22);
+        aimTarget.setBounds (92, 194, 104, 22);
         truePeak.setBounds (276, 70, 160, 24);
         finePeaks.setBounds (436, 70, 100, 24);
         oversampling.setBounds (276, 104, 150, 24);

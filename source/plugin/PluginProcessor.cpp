@@ -48,6 +48,10 @@ namespace
     const juce::ParameterID deliveryPeakId { ids::deliveryPeak, 1 };
     const juce::ParameterID keyInputId { ids::keyInput, 1 };
     const juce::ParameterID keyGainId { ids::keyGain, 1 };
+    const juce::ParameterID aimId { ids::aim, 1 };
+    const juce::ParameterID aimTargetId { ids::aimTarget, 1 };
+
+    constexpr float inputLowestDb = 0.0f, inputHighestDb = 24.0f;
 
     // Choice indices are saved in sessions: only ever append.
     constexpr int oversamplingFactors[] = { 1, 2, 4, 8, 16, 32 };
@@ -74,7 +78,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     using Attributes = juce::AudioParameterFloatAttributes;
 
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    layout.add (std::make_unique<Float> (inputId, "Input", juce::NormalisableRange<float> { 0.0f, 24.0f, 0.01f }, 0.0f,
+    layout.add (std::make_unique<Float> (inputId, "Input", juce::NormalisableRange<float> { inputLowestDb, inputHighestDb, 0.01f }, 0.0f,
                                          Attributes().withLabel ("dB")));
     layout.add (std::make_unique<Float> (ceilingId, "Ceiling", juce::NormalisableRange<float> { -12.0f, 0.0f, 0.01f }, -1.0f,
                                          Attributes().withLabel ("dB")));
@@ -194,6 +198,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     layout.add (std::make_unique<juce::AudioParameterBool> (keyInputId, "Key Input", false));
     layout.add (std::make_unique<Float> (keyGainId, "Key Gain", juce::NormalisableRange<float> { -24.0f, 24.0f, 0.1f }, 0.0f,
                                          Attributes().withLabel ("dB")));
+
+    // Aim: while on, Input moves until the master's integrated loudness reaches the
+    // target, then holds (LoudnessAim). It only ever moves Input, so the ceiling and
+    // everything else hold. Off by default: earlier sessions sound the same.
+    layout.add (std::make_unique<juce::AudioParameterBool> (aimId, "Aim", false));
+    layout.add (std::make_unique<Float> (aimTargetId, "Aim Target", juce::NormalisableRange<float> { -24.0f, -6.0f, 0.1f }, -14.0f,
+                                         Attributes().withLabel ("LUFS")));
     return layout;
 }
 
@@ -238,6 +249,9 @@ KeelProcessor::KeelProcessor()
     lookaheadParam = parameters.getRawParameterValue (lookaheadId.getParamID());
     keyInputParam = parameters.getRawParameterValue (keyInputId.getParamID());
     keyGainParam = parameters.getRawParameterValue (keyGainId.getParamID());
+    aimParam = parameters.getRawParameterValue (aimId.getParamID());
+    aimTargetParam = parameters.getRawParameterValue (aimTargetId.getParamID());
+    aim.setGainRange (inputLowestDb, inputHighestDb);
 
     // Latency changes (oversampling, true peak, look-ahead) are reported from the message thread.
     startTimerHz (10);
@@ -305,6 +319,47 @@ void KeelProcessor::timerCallback()
     const int needed = latencyNeeded.load();
     if (needed != getLatencySamples())
         setLatencySamples (needed);
+    applyAim();
+}
+
+void KeelProcessor::applyAim()
+{
+    if (aimParam->load() < 0.5f || aimState.load() == AimState::off)
+        return;
+    const float wanted = aimGainDb.load();
+    if (std::abs (wanted - inputParam->load()) <= 0.005f)
+        return;
+    auto* parameter = parameters.getParameter (inputId.getParamID());
+    parameter->beginChangeGesture();
+    parameter->setValueNotifyingHost (parameter->convertTo0to1 (wanted));
+    parameter->endChangeGesture();
+}
+
+void KeelProcessor::runAim (int numSamples) noexcept
+{
+    const bool on = aimParam->load() > 0.5f;
+    if (on != aimWasOn)
+    {
+        aimWasOn = on;
+        aim.reset();
+        aimSamplesToHop = aimHopSamples;
+        aimState = on ? AimState::measuring : AimState::off;
+    }
+    if (! on)
+        return;
+
+    // Once per 100 ms of audio, as the meters update.
+    aimSamplesToHop -= numSamples;
+    while (aimSamplesToHop <= 0)
+    {
+        aimSamplesToHop += aimHopSamples;
+        aim.setTarget (aimTargetParam->load());
+        const auto& in = listen.getInputMeter();
+        const double gain = aim.hop (in.getMomentary(), listen.getOutputMeter().getMomentary(), in.getIntegrated(), inputParam->load());
+        aimGainDb = static_cast<float> (gain);
+        aimErrorLu = static_cast<float> (aim.getErrorLu());
+        aimState = aim.isAtLimit() ? AimState::atLimit : (aim.isSettled() ? AimState::settled : AimState::measuring);
+    }
 }
 
 bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -348,6 +403,12 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
     setLatencySamples (latencyNeeded.load());
+
+    aimHopSamples = juce::jmax (1, juce::roundToInt (sampleRate * LoudnessAim::hopSeconds));
+    aimSamplesToHop = aimHopSamples;
+    aim.reset();
+    aimWasOn = aimParam->load() > 0.5f;
+    aimState = aimWasOn ? AimState::measuring : AimState::off;
 
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
@@ -421,6 +482,7 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     }
 
     publishMeters (deepest);
+    runAim (main.getNumSamples());
 }
 
 void KeelProcessor::publishMeters (float gainReduction) noexcept

@@ -321,6 +321,24 @@ Two stems limited by two instances, as when a drum bus and a music bus are limit
 | Each on its own | 4.7 | 0.0 | 4.70 | 0.65 | 3.76 |
 | Keyed by the sum of both stems | 6.3 | 6.3 | 1.31 | 0.19 | −0.20 |
 
+## Aim
+
+Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds (`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain must add; what it adds at the current gain is measured as a power ratio of momentary loudness over a window, 2 s at first, then 16 s once on target and doubling (up to 64 s), so sections don't make it chase. Each run below loops the song from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); the master's integrated loudness is measured over the second half of the run. The ideal Input is found separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.
+
+| Song | Target (LUFS) | Run (s) | On target after (s) | Input found (dB) | Ideal Input (dB) | Master, second half (LUFS) | Error (LU) | Max sample peak (dB) |
+|---|---|---|---|---|---|---|---|---|
+| Drum loop | −14 | 40 | 7.5 | 4.07 | 3.95 | −13.95 | 0.05 | −1.22 |
+| Drum loop | −11 | 40 | 10.0 | 10.04 | 10.18 | −11.07 | −0.07 | −1.22 |
+| Drum loop | −9 | 40 | 15.0 | 15.73 | 16.01 | −9.11 | −0.11 | −1.21 |
+| Mix | −11 | 40 | 5.0 | 2.05 | 2.05 | −10.99 | 0.01 | −1.21 |
+| Mix | −9 | 40 | 7.5 | 5.13 | 5.08 | −8.96 | 0.04 | −1.21 |
+| Verse and chorus (32 s) | −14 | 192 | 7.5 | 6.57 | 6.31 | −13.73 | 0.27 | −1.26 |
+| Verse and chorus (32 s) | −11 | 192 | 7.5 | 11.02 | 10.79 | −10.81 | 0.19 | −1.21 |
+| Mix (already louder) | −16 | 30 | at the end of Input's range | 0.00 | 0.00 | −12.88 | 3.12 | −1.65 |
+| Mix (out of reach) | −6 | 60 | at the end of Input's range | 24.00 | 24.00 | −7.90 | −1.90 | −1.21 |
+
+Worst error where the target is reachable: 0.27 LU. Where it isn't, Input stops at the end of its range (0 or 24 dB) and Aim says so.
+
 ## Clipper aliasing
 
 A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA.
