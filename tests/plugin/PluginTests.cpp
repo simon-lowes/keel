@@ -969,3 +969,65 @@ TEST_CASE ("Key Input: off, or on with no key routed, plays exactly as before; o
     prepareWithKey (quieter);
     CHECK (playWithKey (quieter, audio, key, 150) == a);
 }
+
+TEST_CASE ("Aim is off by default and in sessions saved before it existed", "[plugin][state][aim]")
+{
+    keel::KeelProcessor source;
+    CHECK (value (source, keel::ids::aim) == 0.0f);
+    CHECK_THAT (value (source, keel::ids::aimTarget), WithinAbs (-14.0, 1.0e-4));
+
+    juce::MemoryBlock state;
+    source.getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize()));
+    REQUIRE (xml != nullptr);
+    int removed = 0;
+    for (auto* child = xml->getFirstChildElement(); child != nullptr;)
+    {
+        auto* next = child->getNextElement();
+        const auto id = child->getStringAttribute ("id");
+        if (id == keel::ids::aim || id == keel::ids::aimTarget)
+        {
+            xml->removeChildElement (child, true);
+            ++removed;
+        }
+        child = next;
+    }
+    REQUIRE (removed == 2);
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    keel::KeelProcessor restored;
+    set (restored, keel::ids::aim, 1.0f);
+    set (restored, keel::ids::aimTarget, -9.0f);
+    restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+    CHECK (value (restored, keel::ids::aim) == 0.0f);
+    CHECK_THAT (value (restored, keel::ids::aimTarget), WithinAbs (-14.0, 1.0e-4));
+}
+
+TEST_CASE ("Aim: off leaves Input alone; on, it moves Input until the master reaches the target", "[plugin][aim]")
+{
+    // A 440 Hz sine at 0.1 in both channels: about -20 LUFS, far below the ceiling,
+    // so the chain is linear and the Input needed is the target minus the input's loudness.
+    keel::KeelProcessor off, on;
+    prepare (off);
+    prepare (on);
+    set (on, keel::ids::aim, 1.0f);
+    set (on, keel::ids::aimTarget, -14.0f);
+
+    for (int second = 0; second < 30; ++second)
+    {
+        play (off, 1.0, 0.1f);
+        play (on, 1.0, 0.1f);
+        off.applyAim(); // what the timer does
+        on.applyAim();
+    }
+
+    CHECK (value (off, keel::ids::input) == 0.0f);
+    CHECK (off.aimState.load() == keel::KeelProcessor::AimState::off);
+
+    // The sine's loudness, measured the same way: 0.1 peak, two channels, K-weighting near 0 dB at 440 Hz.
+    const double inputLufs = -0.691 + 10.0 * std::log10 (2.0 * 0.5 * 0.01);
+    CHECK_THAT (value (on, keel::ids::input), WithinAbs (-14.0 - inputLufs, 0.2));
+    CHECK (on.aimState.load() == keel::KeelProcessor::AimState::settled);
+    CHECK_THAT (on.meters.shortTerm.load(), WithinAbs (-14.0, 0.15));
+}

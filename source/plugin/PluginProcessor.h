@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LimiterChain.h"
+#include "LoudnessAim.h"
 #include "ListenStage.h"
 #include "Macros.h"
 
@@ -72,6 +73,15 @@ public:
     };
     Meters meters;
 
+    /** Aim's state for the interface: what it asks Input to be, and how it stands. */
+    enum class AimState { off, measuring, settled, atLimit };
+    std::atomic<float> aimGainDb { 0.0f };
+    std::atomic<AimState> aimState { AimState::off };
+    std::atomic<float> aimErrorLu { 0.0f };
+
+    /** Moves Input to what Aim asks (message thread; the timer calls it 10 times a second). */
+    void applyAim();
+
     /** True while Key Input is on and the host is sending a key (for the interface). */
     std::atomic<bool> keyConnected { false };
 
@@ -100,6 +110,11 @@ private:
     std::atomic<int> latencyNeeded { 0 };
     std::atomic<bool> meterResetRequested { false };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGain;
+
+    LoudnessAim aim;
+    int aimHopSamples = 4800, aimSamplesToHop = 4800;
+    bool aimWasOn = false;
+    void runAim (int numSamples) noexcept;
 
     std::atomic<float>* inputParam = nullptr;
     std::atomic<float>* ceilingParam = nullptr;
@@ -135,6 +150,8 @@ private:
     std::atomic<float>* lookaheadParam = nullptr;
     std::atomic<float>* keyInputParam = nullptr;
     std::atomic<float>* keyGainParam = nullptr;
+    std::atomic<float>* aimParam = nullptr;
+    std::atomic<float>* aimTargetParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

@@ -102,7 +102,10 @@ namespace keel
         juce::Slider previewTarget { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
         juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" }, finePeaks { "Fine peaks" }, tightTruePeak { "Tight" }, dcFilter { "DC filter" };
-        juce::ToggleButton keyInput { "KEY INPUT" };
+        juce::ToggleButton keyInput { "KEY INPUT" }, aim { "Aim" };
+        juce::Slider aimTarget { juce::Slider::LinearBar, juce::Slider::TextBoxBelow };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> aimAttachment;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> aimTargetAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyInputAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment, finePeaksAttachment, tightAttachment, dcFilterAttachment;
         juce::ComboBox dither, ditherShape, style, deliveryCheck;

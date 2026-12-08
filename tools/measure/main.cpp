@@ -5,6 +5,7 @@
 //   keel_measure [output.md] [quick]
 //   keel_measure --audio=DIR   (writes WAV pairs for tools/measure/visqol_section.py)
 
+#include "AimSimulation.h"
 #include "DcFilter.h"
 #include "DeliverySpec.h"
 #include "DistortionMeter.h"
@@ -1699,6 +1700,82 @@ namespace
             }
         }
     }
+
+    //==========================================================================
+    void aimSection()
+    {
+        out << "## Aim\n\n"
+            << "Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds "
+            << "(`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain "
+            << "must add; what it adds at the current gain is measured as a power ratio of momentary loudness over a window, "
+            << "2 s at first, then 16 s once on target and doubling (up to 64 s), so sections don't make it chase. Each run below loops "
+            << "the song from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); "
+            << "the master's integrated loudness is measured over the second half of the run. The ideal Input is found "
+            << "separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.\n\n"
+            << "| Song | Target (LUFS) | Run (s) | On target after (s) | Input found (dB) | Ideal Input (dB) | Master, second half (LUFS) | Error (LU) | Max sample peak (dB) |\n"
+            << "|---|---|---|---|---|---|---|---|---|\n";
+
+        const double sampleRate = 44100.0;
+        const auto s = styleSettings ("Clear");
+        auto atCeiling = [&s] (keel::test::Buffer song)
+        {
+            scale (song, s.ceiling);
+            return song;
+        };
+        const auto drums = atCeiling (keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 8), sampleRate));
+        const auto mix = atCeiling (keel::test::makeMix (2, static_cast<int> (sampleRate * 8), sampleRate));
+        // A quiet 16 s verse (the mix, 10.5 dB down) and a loud 16 s chorus (the drum loop, 0.9 dB down).
+        keel::test::Buffer sections (2);
+        {
+            const auto verse = keel::test::makeMix (2, static_cast<int> (sampleRate * 16), sampleRate, 3);
+            const auto chorus = keel::test::makeDrumLoop (2, static_cast<int> (sampleRate * 16), sampleRate, 4);
+            for (std::size_t ch = 0; ch < 2; ++ch)
+            {
+                for (float v : verse[ch])
+                    sections[ch].push_back (0.3f * v);
+                for (float v : chorus[ch])
+                    sections[ch].push_back (0.9f * v);
+            }
+        }
+
+        struct Case
+        {
+            const char* name;
+            const keel::test::Buffer* song;
+            double target, seconds;
+        };
+        const Case cases[] = { { "Drum loop", &drums, -14.0, 40.0 }, { "Drum loop", &drums, -11.0, 40.0 }, { "Drum loop", &drums, -9.0, 40.0 },
+                               { "Mix", &mix, -11.0, 40.0 }, { "Mix", &mix, -9.0, 40.0 },
+                               { "Verse and chorus (32 s)", &sections, -14.0, 192.0 }, { "Verse and chorus (32 s)", &sections, -11.0, 192.0 },
+                               { "Mix (already louder)", &mix, -16.0, 30.0 }, { "Mix (out of reach)", &mix, -6.0, 60.0 } };
+
+        double worst = 0.0;
+        for (const auto& c : cases)
+        {
+            const auto run = keel::test::runAim (*c.song, c.seconds, c.target, s, sampleRate);
+            // At a fixed gain the master is steady after one pass: two passes of the song, the second measured, are enough.
+            const double songSeconds = static_cast<double> ((*c.song)[0].size()) / sampleRate;
+            const double ideal = keel::test::idealGain (*c.song, std::max (16.0, 2.0 * songSeconds), c.target, s, sampleRate);
+            const double error = run.laterIntegrated - c.target;
+            const double peakDb = 20.0 * std::log10 (run.samplePeak);
+            out << "| " << c.name << " | " << fixed (c.target, 0) << " | " << fixed (c.seconds, 0) << " | "
+                << (run.settledAfterSeconds > 0.0 ? fixed (run.settledAfterSeconds, 1) : (run.atLimit ? "at the end of Input's range" : "not yet"))
+                << " | " << fixed (run.finalGainDb, 2) << " | " << fixed (ideal, 2) << " | " << fixed (run.laterIntegrated, 2) << " | "
+                << fixed (error, 2) << " | " << fixed (peakDb, 2) << " |\n";
+
+            check (run.samplePeak <= s.ceiling, std::string ("Aim: sample peak over the ceiling, ") + c.name);
+            const bool reachable = ideal > 0.01 && ideal < 23.99;
+            if (reachable)
+            {
+                worst = std::max (worst, std::abs (error));
+                check (std::abs (error) <= 0.3, std::string ("Aim: master more than 0.3 LU from the target, ") + c.name);
+            }
+            else
+                check (run.atLimit, std::string ("Aim: out of reach but not reported, ") + c.name);
+        }
+        out << "\nWorst error where the target is reachable: " << fixed (worst, 2) << " LU. Where it isn't, Input stops at the end "
+            << "of its range (0 or 24 dB) and Aim says so.\n\n";
+    }
 }
 
 int main (int argc, char** argv)
@@ -1742,6 +1819,7 @@ int main (int argc, char** argv)
     dcFilterSection();
     lookaheadSection();
     keySection();
+    aimSection();
     clipperSection();
     meterSection();
     deliverySection();

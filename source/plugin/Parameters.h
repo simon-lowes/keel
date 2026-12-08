@@ -61,4 +61,9 @@ namespace keel::ids
     // Key Gain (LimiterChain). Off by default; not part of any style.
     inline constexpr const char* keyInput = "keyInput";
     inline constexpr const char* keyGain = "keyGain";
+
+    // Aim: moves Input until the master's integrated loudness reaches Aim Target
+    // (LoudnessAim). Off by default; it only ever moves the Input control.
+    inline constexpr const char* aim = "aim";
+    inline constexpr const char* aimTarget = "aimTarget";
 } // namespace keel::ids
