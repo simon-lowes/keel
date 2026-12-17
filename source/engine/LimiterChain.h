@@ -52,6 +52,10 @@ namespace keel
     safety stage never see it, and the fast stage's ceiling argument holds for any
     lower need (see PeakLimiter), so the ceiling is untouched. Key Gain scales the
     key's level first. With no key passed, the chain is exactly as before.
+    Key Low End (off by default) has the fast stage's low-end hold and low-band
+    link time themselves from the key's bass rather than the audio's: two
+    instances keyed by the same sum then hold alike and move as one. The hold
+    only widens the fast stage's minimum window, so the ceiling holds here too.
 
     Everything for every oversampling factor and detector is built in prepare(),
     so switching between them later allocates nothing. Latency is exact and
@@ -117,6 +121,10 @@ public:
         // External key: its level is multiplied by this before the limiter reads
         // it (linear). Used only when process() is given a key.
         double keyGain = 1.0;
+        // With a key: the fast stage's low-end hold and low-band link measure
+        // the bass in the key instead of the audio, so instances keyed alike
+        // hold alike. Off: they measure the audio, as before.
+        bool keyLowEnd = false;
 
         // Dither to a word length at the very end. 0: off (the default).
         int ditherBits = 0;
@@ -195,6 +203,8 @@ private:
     Oversampler oversampler;
     Oversampler keyOversampler;               // the key's own copy, upsampling only
     std::vector<float> keyLevel, keyLimit;    // base-rate level, oversampled gain limit
+    std::vector<float> keyPeak;               // oversampled key level, for Key Low End
+    std::vector<double> keyMono;              // oversampled key mono average, for Key Low End
     std::vector<double> slowGains;            // the slow stage's gain per base-rate sample
     std::vector<std::vector<float>> keyScaled; // key after Key Gain and the slow stage's gain
     bool keyRunning = false;

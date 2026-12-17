@@ -1110,9 +1110,11 @@ namespace
             s.lookaheadSeconds = 0.0015;
             row (modeName (s), s);
         }
+        for (bool keyLowEnd : { false, true })
         {
             // External key on: the key is the material itself, reversed in time (as loud, unrelated).
             auto s = styleSettings ("Clear");
+            s.keyLowEnd = keyLowEnd;
             LimiterChain chain;
             chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
             chain.setSettings (s);
@@ -1127,7 +1129,8 @@ namespace
                 runWithKey (chain, buffer, &key);
                 best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count());
             }
-            out << "| 4× oversampling, true peak 8×, Key Input on (an unrelated key) | " << fixed (100.0 * best / seconds, 2) << " % |\n";
+            out << "| 4× oversampling, true peak 8×, Key Input on (an unrelated key)" << (keyLowEnd ? ", Key Low End on" : "")
+                << " | " << fixed (100.0 * best / seconds, 2) << " % |\n";
         }
         {
             // The plug-in's Distortion readout runs beside the chain, on the input and the master.
@@ -1204,6 +1207,19 @@ namespace
             auto s = styleSettings ("Clear");
             s.tightTruePeak = true;
             modes.emplace_back ("Clear, " + modeName (s), s);
+        }
+        for (int os : { 1, 4, 32 })
+        {
+            // Key Low End: the hold timed from the key's bass only widens the minimum window.
+            auto s = styleSettings ("Clear");
+            s.oversampling = os;
+            s.keyLowEnd = true;
+            modes.emplace_back ("Clear, " + modeName (s) + ", Key Low End", s);
+        }
+        {
+            auto s = styleSettings ("Rounded");
+            s.keyLowEnd = true;
+            modes.emplace_back ("Rounded, " + modeName (s) + ", Key Low End", s);
         }
         for (auto& [name, s] : modes)
         {
@@ -1292,7 +1308,8 @@ namespace
             << "drum loop and a sustained sum of sines (16 kHz band, music-like) a little quieter, at levels where their sum is "
             << "6 dB over the ceiling, the drums alone a few dB over and the music alone under. *Gain mismatch* is the difference "
             << "between the two instances' gains, sample by sample (0 dB: they move as one, so the stems keep their balance). "
-            << "Keyed, each instance hears the sum of both stems. Clear style otherwise, 48 kHz, 8 s.\n\n"
+            << "Keyed, each instance hears the sum of both stems; with Key Low End (new, off by default) each instance's low-end "
+            << "hold also times itself from the key's bass, not its own stem's. Clear style otherwise, 48 kHz, 8 s.\n\n"
             << "| Instances | Drums gain reduction, max (dB) | Music gain reduction, max (dB) | Gain mismatch, max (dB) | Gain mismatch, mean while limiting (dB) | Sum of the two outputs, max sample peak (dB re ceiling) |\n"
             << "|---|---|---|---|---|---|\n";
         {
@@ -1306,14 +1323,15 @@ namespace
             for (std::size_t ch = 0; ch < 2; ++ch)
                 for (std::size_t n = 0; n < sum[ch].size(); ++n)
                     sum[ch][n] += music[ch][n];
-            const auto s = styleSettings ("Clear");
-            const double drive = 2.0 * s.ceiling / keel::test::samplePeak (sum); // the sum 6 dB over
+            const double drive = 2.0 * styleSettings ("Clear").ceiling / keel::test::samplePeak (sum); // the sum 6 dB over
             scale (drums, drive);
             scale (music, drive);
             scale (sum, drive);
 
-            for (bool keyed : { false, true })
+            for (int keyed : { 0, 1, 2 })
             {
+                auto s = styleSettings ("Clear");
+                s.keyLowEnd = keyed == 2;
                 Buffer outDrums = drums, outMusic = music;
                 std::vector<float> gainDrums, gainMusic;
                 for (auto* stem : { &outDrums, &outMusic })
@@ -1331,7 +1349,7 @@ namespace
                     {
                         float* p[] = { (*stem)[0].data() + n, (*stem)[1].data() + n };
                         const float* k[] = { key[0].data() + n, key[1].data() + n };
-                        if (keyed)
+                        if (keyed > 0)
                             chain.process (p, 2, 1, k, 2);
                         else
                             chain.process (p, 2, 1);
@@ -1362,7 +1380,8 @@ namespace
                     for (std::size_t n = static_cast<std::size_t> (rate); n + edgeSamples < outDrums[ch].size(); ++n)
                         sumPeak = std::max (sumPeak, std::abs (outDrums[ch][n] + outMusic[ch][n]));
 
-                out << "| " << (keyed ? "Keyed by the sum of both stems" : "Each on its own") << " | " << fixed (worstDrums, 1) << " | "
+                out << "| " << (keyed == 0 ? "Each on its own" : (keyed == 1 ? "Keyed by the sum of both stems" : "Keyed by the sum, Key Low End on"))
+                    << " | " << fixed (worstDrums, 1) << " | "
                     << fixed (worstMusic, 1) << " | " << fixed (worstMismatch, 2) << " | " << fixed (mismatchSum / std::max (limiting, 1L), 2)
                     << " | " << db (sumPeak / s.ceiling, 2) << " |\n";
             }

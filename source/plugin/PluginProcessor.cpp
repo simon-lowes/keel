@@ -49,6 +49,7 @@ namespace
     const juce::ParameterID deliveryPeakId { ids::deliveryPeak, 1 };
     const juce::ParameterID keyInputId { ids::keyInput, 1 };
     const juce::ParameterID keyGainId { ids::keyGain, 1 };
+    const juce::ParameterID keyLowEndId { ids::keyLowEnd, 1 };
     const juce::ParameterID aimId { ids::aim, 1 };
     const juce::ParameterID aimTargetId { ids::aimTarget, 1 };
 
@@ -211,6 +212,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // factor, not only at 32x: aliasing falls by up to 25 dB at 8x and 16x. Off by
     // default: earlier sessions sound the same, bit for bit.
     layout.add (std::make_unique<juce::AudioParameterBool> (exactClipId, "Exact Clip", false));
+
+    // With a key, the low-end hold and low-band link read the key's bass, so two
+    // instances keyed by the same sum hold alike. Off by default: earlier
+    // sessions sound the same, bit for bit (they read the audio, as before).
+    layout.add (std::make_unique<juce::AudioParameterBool> (keyLowEndId, "Key Low End", false));
     return layout;
 }
 
@@ -256,6 +262,7 @@ KeelProcessor::KeelProcessor()
     lookaheadParam = parameters.getRawParameterValue (lookaheadId.getParamID());
     keyInputParam = parameters.getRawParameterValue (keyInputId.getParamID());
     keyGainParam = parameters.getRawParameterValue (keyGainId.getParamID());
+    keyLowEndParam = parameters.getRawParameterValue (keyLowEndId.getParamID());
     aimParam = parameters.getRawParameterValue (aimId.getParamID());
     aimTargetParam = parameters.getRawParameterValue (aimTargetId.getParamID());
     aim.setGainRange (inputLowestDb, inputHighestDb);
@@ -297,6 +304,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.tightTruePeak = tightTruePeakParam->load() > 0.5f;
     settings.dcFilter = dcFilterParam->load() > 0.5f;
     settings.exactClip = exactClipParam->load() > 0.5f;
+    settings.keyLowEnd = keyLowEndParam->load() > 0.5f;
     // At the top of the range, the full look-ahead prepare() was given, exactly as before.
     const double lookaheadMs = lookaheadParam->load();
     settings.lookaheadSeconds = lookaheadMs >= 1000.0 * lookaheadSeconds - 1.0e-3 ? 0.0 : lookaheadMs / 1000.0;

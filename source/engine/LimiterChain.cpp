@@ -41,6 +41,8 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     keyOversampler.prepare (channelCount, maxBlock, maxOversampling);
     keyLevel.assign (static_cast<std::size_t> (maxBlock), 0.0f);
     keyLimit.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 1.0f);
+    keyPeak.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 0.0f);
+    keyMono.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 0.0);
     slowGains.assign (static_cast<std::size_t> (maxBlock), 1.0);
     keyScaled.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (maxBlock), 0.0f));
     keyRunning = false;
@@ -272,6 +274,8 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
         // The fast stage reads the key at its own rate, through the same
         // oversampling filters as the audio, so the two stay lined up.
         const float* limit = nullptr;
+        const float* bassLevel = nullptr;
+        const double* bassMono = nullptr;
         if (keyed)
         {
             const int factor = settings.oversampling;
@@ -280,14 +284,30 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
             if (factor > 1)
                 keyTop = keyOversampler.upsample (keyPointers, keyUsed, count);
             const float target = peak->getCeiling();
+            const bool lowEnd = settings.keyLowEnd;
             for (int j = 0; j < topCount; ++j)
             {
                 float level = 0.0f;
+                double sum = 0.0;
                 for (int ch = 0; ch < keyUsed; ++ch)
+                {
                     level = std::max (level, std::abs (keyTop[ch][j]));
+                    sum += keyTop[ch][j];
+                }
                 keyLimit[static_cast<std::size_t> (j)] = level > target ? target / level : 1.0f;
+                if (lowEnd)
+                {
+                    // As the fast stage reads the audio: linked peak, mono average.
+                    keyPeak[static_cast<std::size_t> (j)] = level;
+                    keyMono[static_cast<std::size_t> (j)] = sum / keyUsed;
+                }
             }
             limit = keyLimit.data();
+            if (lowEnd)
+            {
+                bassLevel = keyPeak.data();
+                bassMono = keyMono.data();
+            }
         }
 
         if (settings.oversampling > 1)
@@ -295,14 +315,14 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
             auto* const* up = oversampler.upsample (pointers, pointerCount, count);
             if (clipperOn)
                 clipper.process (up, pointerCount, count * settings.oversampling);
-            peak->process (up, pointerCount, count * settings.oversampling, limit);
+            peak->process (up, pointerCount, count * settings.oversampling, limit, bassLevel, bassMono);
             oversampler.downsample (pointers, pointerCount, count);
         }
         else
         {
             if (clipperOn)
                 clipper.process (pointers, pointerCount, count);
-            peak->process (pointers, pointerCount, count, limit);
+            peak->process (pointers, pointerCount, count, limit, bassLevel, bassMono);
         }
 
         if (safety != nullptr)

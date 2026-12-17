@@ -1,6 +1,7 @@
 #include "AllocationCounter.h"
 #include "LimiterChain.h"
 #include "Measurements.h"
+#include "QualityMeasures.h"
 #include "TestSignals.h"
 #include "TruePeakInterpolator.h"
 
@@ -134,12 +135,14 @@ TEST_CASE ("External key: the audio itself as key changes nothing (without the c
     const int oversampling = GENERATE (1, 2, 4, 8, 16, 32);
     const bool truePeak = GENERATE (false, true);
     const double ride = GENERATE (0.0, 0.4);
-    CAPTURE (oversampling, truePeak, ride);
+    const bool keyLowEnd = GENERATE (false, true); // the key's bass is then the audio's
+    CAPTURE (oversampling, truePeak, ride, keyLowEnd);
 
     std::mt19937 source (11);
     const auto input = keel::test::makeTorture (2, 30000, 48000.0, source);
     auto settings = keySettings (oversampling, truePeak, 0.89);
     settings.ride = ride;
+    settings.keyLowEnd = keyLowEnd;
 
     Buffer plain = input, keyed = input;
     for (auto* buffer : { &plain, &keyed })
@@ -238,12 +241,14 @@ TEST_CASE ("External key never lets the audio past the ceiling", "[engine][key]"
     const int oversampling = GENERATE (1, 2, 4, 16, 32);
     const int truePeak = GENERATE (0, 8, 16);
     const bool tight = GENERATE (false, true);
-    CAPTURE (oversampling, truePeak, tight);
+    const bool keyLowEnd = GENERATE (false, true);
+    CAPTURE (oversampling, truePeak, tight, keyLowEnd);
     const double sampleRate = 44100.0, ceiling = 0.89;
 
     auto settings = keySettings (oversampling, truePeak > 0, ceiling);
     settings.truePeakFactor = std::max (truePeak, 8);
     settings.tightTruePeak = tight;
+    settings.keyLowEnd = keyLowEnd;
     settings.ride = 0.3;
     settings.clipBalance = 0.4;
     settings.keyGain = 0.7;
@@ -278,11 +283,95 @@ TEST_CASE ("External key: mono key on stereo audio, keys that come and go, no al
     keel::test::AllocationCounter counter;
     for (int os : { 1, 2, 4, 8, 16, 32 })
         for (int keyChannels : { 0, 1, 2, 3 })
-        {
-            chain.setSettings (keySettings (os, os > 4, 0.9));
-            chain.process (pointers, 2, 512, keyPointers, keyChannels);
-            CHECK (keel::test::samplePeak (buffer) <= 0.9f);
-        }
+            for (bool keyLowEnd : { false, true })
+            {
+                auto settings = keySettings (os, os > 4, 0.9);
+                settings.keyLowEnd = keyLowEnd;
+                chain.setSettings (settings);
+                chain.process (pointers, 2, 512, keyPointers, keyChannels);
+                CHECK (keel::test::samplePeak (buffer) <= 0.9f);
+            }
     CHECK (counter.count() == 0);
     CHECK (chain.getSafetyCatches() == 0);
+}
+
+TEST_CASE ("Key Low End: with no key it changes nothing", "[engine][key]")
+{
+    const int oversampling = GENERATE (1, 4, 32);
+    CAPTURE (oversampling);
+    std::mt19937 source (17);
+    const auto input = keel::test::makeTorture (2, 30000, 44100.0, source);
+    auto settings = keySettings (oversampling, true, 0.89);
+    settings.ride = 0.4;
+    settings.clipBalance = 0.3;
+    settings.stereoLink = 0.5; // the low-band link reads the bass too
+
+    Buffer off = input, on = input;
+    for (auto* buffer : { &off, &on })
+    {
+        settings.keyLowEnd = buffer == &on;
+        keel::LimiterChain chain;
+        chain.prepare (44100.0, 2, 512, 0.005, 0.1);
+        chain.setSettings (settings);
+        std::mt19937 blocks (9);
+        runKeyed (chain, *buffer, nullptr, blocks);
+    }
+    CHECK (identical (off, on));
+}
+
+TEST_CASE ("Key Low End: two instances keyed by the same sum hold alike", "[engine][key]")
+{
+    // A drum loop (kick bass) and a stem with no bass, keyed by their sum: each
+    // instance's low-end hold timed from its own audio makes their gains differ;
+    // timed from the shared key, they hold alike. What's left is each stem's own
+    // peaks where the two partly cancel in the sum (hundredths of a dB here).
+    const int oversampling = GENERATE (1, 4);
+    CAPTURE (oversampling);
+    const double rate = 48000.0;
+    const int length = static_cast<int> (rate * 3.0);
+    auto drums = keel::test::makeDrumLoop (2, length, rate);
+    std::mt19937 random (29);
+    auto music = keel::test::makeBandLimited (2, length, rate, 16000.0, 0.6, random);
+    auto sum = drums;
+    for (std::size_t ch = 0; ch < 2; ++ch)
+        for (std::size_t n = 0; n < sum[ch].size(); ++n)
+            sum[ch][n] += music[ch][n];
+    const double drive = 2.0 / keel::test::samplePeak (sum);
+    for (auto* b : { &drums, &music, &sum })
+        for (auto& channel : *b)
+            for (auto& v : channel)
+                v = static_cast<float> (v * drive);
+
+    auto worstMismatch = [&] (bool keyLowEnd)
+    {
+        auto settings = keySettings (oversampling, false, 1.0);
+        settings.keyLowEnd = keyLowEnd;
+        std::vector<float> gains[2];
+        int i = 0;
+        for (const auto* stem : { &drums, &music })
+        {
+            keel::LimiterChain chain;
+            chain.prepare (rate, 2, 512, 0.005, 0.1);
+            chain.setSettings (settings);
+            Buffer audio = *stem;
+            for (int n = 0; n < length; n += 64)
+            {
+                float* p[] = { audio[0].data() + n, audio[1].data() + n };
+                const float* k[] = { sum[0].data() + n, sum[1].data() + n };
+                chain.process (p, 2, 64, k, 2);
+                gains[i].push_back (chain.getCurrentGain());
+            }
+            CHECK (keel::test::samplePeak (audio) <= 1.0f);
+            ++i;
+        }
+        double worst = 0.0;
+        for (std::size_t n = 0; n < gains[0].size(); ++n)
+            worst = std::max (worst, std::abs (20.0 * std::log10 (gains[0][n] / gains[1][n])));
+        return worst;
+    };
+
+    const double off = worstMismatch (false), on = worstMismatch (true);
+    CAPTURE (off, on);
+    CHECK (off > 0.3);
+    CHECK (on < 0.05);
 }

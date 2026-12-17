@@ -115,6 +115,14 @@ public:
         than the samples, such as a true-peak estimate, feeds this. */
     void process (float* const* channels, int numChannels, int numSamples, const float* gainLimit) noexcept;
 
+    /** As above, but the low-end hold and low-band link measure their bass in
+        another signal: bassLevel[i] (its peak, linked across channels) and
+        bassMono[i] (its mono sum), one value each per sample, instead of the
+        audio. nullptr: the audio, exactly as above. The hold only widens the
+        minimum window, so the ceiling argument is untouched whatever this reads. */
+    void process (float* const* channels, int numChannels, int numSamples, const float* gainLimit,
+                  const float* bassLevel, const double* bassMono) noexcept;
+
     int getLatencySamples() const noexcept { return delaySamples; }
 
     /** The ceiling in force (linear, as the gain computer uses it). */
