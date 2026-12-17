@@ -57,7 +57,9 @@ def main() -> int:
         "how much louder it is, and stereo-only differences (Wide's link) don't show. MOS-LQO runs from 1 (bad) to "
         "about 4.73, ViSQOL's own ceiling for identical audio; the first two rows set the scale. Signals: the drum "
         "loop from Transient preservation, and the same loop under a sustained four-chord pad and plucked bass "
-        "(`makeMix` in `tests/QualityMeasures.h`), both 48 kHz stereo. Keel as it ships otherwise (4× oversampling, "
+        "(`makeMix`), and exposed sustained tones with no drums: a struck piano-like chord every 2 s under a held, "
+        "voice-like note with vibrato (`makeSustained`, where a clipper shaping held tones has nothing to hide behind); "
+        "all in `tests/QualityMeasures.h`, 48 kHz stereo. Keel as it ships otherwise (4× oversampling, "
         "true peak 8×, ceiling −1 dB). Pairs: `keel_measure --audio=DIR`; scores: "
         "`tools/measure/visqol_section.py`.\n",
         "| Processing | " + " | ".join(s[0].upper() + s[1:] for s in signals) + " |",
