@@ -263,6 +263,70 @@ namespace keel::test
         return buffer;
     }
 
+    /** Exposed sustained tones and no drums: a struck, slightly inharmonic
+        piano-like chord every 2 s (A minor, F, C, G; partials decaying faster the
+        higher they are) under a voice-like held note with vibrato (harmonics shaped
+        by two vowel-like formants). Where a limiter or clipper shapes a held tone,
+        nothing in this signal hides it. Peak normalised to 1. */
+    inline Buffer makeSustained (int channels, int samples, double sampleRate)
+    {
+        Buffer buffer (static_cast<std::size_t> (channels), std::vector<float> (static_cast<std::size_t> (samples), 0.0f));
+        const int bar = static_cast<int> (sampleRate * 2.0);
+        constexpr int chords[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 55, 60, 64 }, { 55, 59, 62 } };
+        constexpr int roots[4] = { 45, 41, 48, 43 };
+        constexpr int melody[4] = { 76, 77, 76, 74 };
+        auto hz = [] (int note) { return 440.0 * std::pow (2.0, (note - 69) / 12.0); };
+        const double nyquist = 0.5 * sampleRate, twoPi = 2.0 * std::numbers::pi;
+        auto formant = [] (double f, double centre, double width) { return std::exp (-0.5 * std::pow ((f - centre) / width, 2.0)); };
+
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            auto& x = buffer[static_cast<std::size_t> (ch)];
+            const double detune = ch == 0 ? 0.999 : 1.001;
+            double voicePhase = 0.0;
+            for (int n = 0; n < samples; ++n)
+            {
+                const int chord = (n / bar) % 4;
+                const double tBar = (n % bar) / sampleRate, t = n / sampleRate;
+
+                // Piano-like: each note struck at the bar, partials h f0 sqrt(1 + B h^2).
+                double piano = 0.0;
+                const double strike = std::min (1.0, tBar / 0.003);
+                auto note = [&] (int midi, double level)
+                {
+                    const double f0 = hz (midi) * detune;
+                    for (int h = 1; h <= 12; ++h)
+                    {
+                        const double f = h * f0 * std::sqrt (1.0 + 0.0004 * h * h);
+                        if (f >= nyquist)
+                            break;
+                        piano += level * std::exp (-tBar / (1.6 / std::sqrt (static_cast<double> (h))))
+                               * std::sin (twoPi * f * tBar + h * midi) / std::pow (h, 1.2);
+                    }
+                };
+                for (int m : chords[chord])
+                    note (m, 1.0);
+                note (roots[chord], 1.3);
+
+                // Voice-like: one held note per bar, 80 ms swell, 5.5 Hz vibrato of ±0.5 %.
+                const double f0 = hz (melody[chord]) * (1.0 + 0.005 * std::sin (twoPi * 5.5 * t));
+                voicePhase += twoPi * f0 / sampleRate;
+                double voice = 0.0;
+                for (int h = 1; h <= 20 && h * f0 < nyquist; ++h)
+                    voice += (formant (h * f0, 700.0, 250.0) + 0.6 * formant (h * f0, 1200.0, 300.0) + 0.05) / h * std::sin (h * voicePhase);
+                const double swell = std::min (1.0, tBar / 0.08) * std::min (1.0, (2.0 - tBar) / 0.08);
+
+                x[static_cast<std::size_t> (n)] = static_cast<float> (strike * 0.3 * piano + 0.6 * swell * voice);
+            }
+        }
+
+        const float peak = samplePeak (buffer);
+        for (auto& channel : buffer)
+            for (auto& v : channel)
+                v /= peak;
+        return buffer;
+    }
+
     /** Peak over RMS of all channels, in dB, from sample `from` on. */
     inline double crestFactorDb (const Buffer& buffer, std::size_t from = 0)
     {
