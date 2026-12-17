@@ -46,6 +46,9 @@ namespace keel::ids
     // Removes DC offset before the limiter (DcFilter). Off by default.
     inline constexpr const char* dcFilter = "dcFilter";
 
+    // Clipper's anti-aliasing in closed form at every oversampling factor. Off by default.
+    inline constexpr const char* exactClip = "exactClip";
+
     // Delivery check: meters the master against a published spec. Never changes the audio.
     inline constexpr const char* deliveryCheck = "deliveryCheck";
     // Delivery check's Custom choice: target loudness, tolerance either side, true-peak limit.

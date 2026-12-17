@@ -183,6 +183,24 @@ TEST_CASE ("At 32x the clipper aliases no more than at 16x", "[engine]")
     CHECK (at32 <= at16 + 0.5);
 }
 
+TEST_CASE ("Exact clip cuts aliasing at 16x and keeps it at lower factors", "[engine]")
+{
+    // LimiterChain::Settings::exactClip: the closed-form second order at every
+    // factor. Measured: 16x gains 4 to 25 dB; 8x gains up to 10 dB on soft knees.
+    const double knee = GENERATE (0.0, 0.5, 1.0);
+    const double overDb = GENERATE (6.0, 12.0);
+    CAPTURE (knee, overDb);
+    const double amplitude = std::pow (10.0, overDb / 20.0);
+    for (int factor : { 1, 2, 4, 8, 16 })
+    {
+        const double before = aliasingDb (2, factor, knee, testBin, amplitude);
+        const double exact = aliasingDb (2, factor, knee, testBin, amplitude, true);
+        CAPTURE (factor, before, exact);
+        CHECK (exact <= before + 0.5);
+    }
+    CHECK (aliasingDb (2, 16, knee, testBin, amplitude, true) < -135.0);
+}
+
 TEST_CASE ("Clipper aliasing table", "[.report][report]")
 {
     // Prints the table in docs/measurements/clipper-aliasing.md.
@@ -192,10 +210,11 @@ TEST_CASE ("Clipper aliasing table", "[.report][report]")
             const double amplitude = std::pow (10.0, overDb / 20.0);
             std::printf ("knee %.1f, %+.0f dB over:\n", knee, overDb);
             for (int factor : { 1, 2, 4, 8, 16, 32 })
-                std::printf ("  %2dx  plain %7.1f  ADAA1 %7.1f  ADAA2 %7.1f dB\n", factor,
+                std::printf ("  %2dx  plain %7.1f  ADAA1 %7.1f  ADAA2 %7.1f  exact clip %7.1f dB\n", factor,
                              aliasingDb (0, factor, knee, testBin, amplitude),
                              aliasingDb (1, factor, knee, testBin, amplitude),
-                             aliasingDb (2, factor, knee, testBin, amplitude));
+                             aliasingDb (2, factor, knee, testBin, amplitude),
+                             aliasingDb (2, factor, knee, testBin, amplitude, true));
         }
 }
 
@@ -306,8 +325,55 @@ TEST_CASE ("LimiterChain switches the clipper without allocating", "[engine]")
         for (double balance : { 0.0, 0.5, 1.0 })
             for (int order : { 1, 2 })
             {
-                chain.setSettings (clipSettings (os, 8, balance, 0.5, order));
-                chain.process (pointers, 2, 512);
+                for (bool exact : { false, true })
+                {
+                    auto s = clipSettings (os, 8, balance, 0.5, order);
+                    s.exactClip = exact;
+                    chain.setSettings (s);
+                    chain.process (pointers, 2, 512);
+                }
             }
     CHECK (counter.count() == 0);
+}
+
+TEST_CASE ("LimiterChain with Exact clip keeps its ceiling and latency", "[engine]")
+{
+    const int oversampling = GENERATE (1, 4, 16);
+    const int truePeak = GENERATE (0, 8);
+    const double knee = GENERATE (0.0, 1.0);
+    CAPTURE (oversampling, truePeak, knee);
+
+    auto settings = clipSettings (oversampling, truePeak, 1.0, knee, 2);
+    settings.exactClip = true;
+    keel::LimiterChain chain;
+    chain.prepare (44100.0, 2, 512, 0.005, 0.1);
+    chain.setSettings (settings);
+    auto without = settings;
+    without.exactClip = false;
+    CHECK (chain.getLatencySamples() == chain.latencyFor (without));
+
+    std::mt19937 random (static_cast<unsigned> (oversampling * 5 + truePeak) + (knee > 0.0 ? 1u : 0u));
+    auto buffer = keel::test::makeTorture (2, 60000, 44100.0, random);
+    keel::test::appendSilence (buffer, 4000);
+    keel::test::runInBlocks (chain, buffer, random, 1024);
+    CHECK (keel::test::samplePeak (buffer) <= 0.89f);
+}
+
+TEST_CASE ("Exact clip changes nothing at 32x, where the pieces were already exact", "[engine]")
+{
+    std::mt19937 random (13);
+    const auto input = keel::test::makeTorture (2, 20000, 44100.0, random);
+    auto run = [&] (bool exact)
+    {
+        auto s = clipSettings (32, 0, 1.0, 0.5, 2);
+        s.exactClip = exact;
+        keel::LimiterChain chain;
+        chain.prepare (44100.0, 2, 512, 0.005, 0.1);
+        chain.setSettings (s);
+        auto buffer = input;
+        std::mt19937 blocks (1);
+        keel::test::runInBlocks (chain, buffer, blocks, 512);
+        return buffer;
+    };
+    CHECK (run (false) == run (true));
 }

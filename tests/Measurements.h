@@ -102,8 +102,9 @@ namespace keel::test
     /** Clips a sine on bin `bin` of an fftSize-point DFT at the base rate, running
         the clipper at `factor` times the rate between the oversampler's filters.
         Returns everything that isn't the fundamental or one of its in-band
-        harmonics (that is, aliasing) relative to the fundamental, in dB. */
-    inline double aliasingDb (int order, int factor, double knee, int bin, double amplitude)
+        harmonics (that is, aliasing) relative to the fundamental, in dB.
+        exactClip mirrors LimiterChain::Settings::exactClip. */
+    inline double aliasingDb (int order, int factor, double knee, int bin, double amplitude, bool exactClip = false)
     {
         constexpr int block = 512;
         keel::Oversampler oversampler;
@@ -115,7 +116,7 @@ namespace keel::test
         clipper.setThreshold (1.0);
         clipper.setKnee (knee);
         clipper.setOrder (order);
-        clipper.setExactPieces (factor >= 32); // as LimiterChain does
+        clipper.setExactPieces (factor >= 32 || exactClip); // as LimiterChain does
 
         const int total = 4 * fftSize; // the last fftSize samples are steady state
         std::vector<float> signal (static_cast<std::size_t> (total));
