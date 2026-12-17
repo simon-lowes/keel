@@ -1683,10 +1683,13 @@ namespace
         };
 
         int index = 0;
-        for (const char* signal : { "drum loop", "mix" })
+        // Appended signals keep earlier pairs' file names and scores.
+        for (const char* signal : { "drum loop", "mix", "sustained" })
         {
-            const auto dry = std::string (signal) == "mix" ? keel::test::makeMix (2, length, sampleRate)
-                                                           : keel::test::makeDrumLoop (2, length, sampleRate);
+            const std::string name (signal);
+            const auto dry = name == "mix"         ? keel::test::makeMix (2, length, sampleRate)
+                           : name == "sustained"   ? keel::test::makeSustained (2, length, sampleRate)
+                                                   : keel::test::makeDrumLoop (2, length, sampleRate);
             for (const auto& row : rows)
             {
                 auto s = styleSettings (row.style);

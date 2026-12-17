@@ -447,25 +447,25 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 
 ## Objective perceptual score (ViSQOL)
 
-ViSQOL v3 in audio mode (visqol-python 3.8.0, Apache-2.0) scores each processed track against its reference: the same 8 s input simply scaled to the ceiling. ViSQOL matches the two in level and downmixes to mono before comparing, so the score is about what limiting changed in the sound, not how much louder it is, and stereo-only differences (Wide's link) don't show. MOS-LQO runs from 1 (bad) to about 4.73, ViSQOL's own ceiling for identical audio; the first two rows set the scale. Signals: the drum loop from Transient preservation, and the same loop under a sustained four-chord pad and plucked bass (`makeMix` in `tests/QualityMeasures.h`), both 48 kHz stereo. Keel as it ships otherwise (4× oversampling, true peak 8×, ceiling −1 dB). Pairs: `keel_measure --audio=DIR`; scores: `tools/measure/visqol_section.py`.
+ViSQOL v3 in audio mode (visqol-python 3.8.0, Apache-2.0) scores each processed track against its reference: the same 8 s input simply scaled to the ceiling. ViSQOL matches the two in level and downmixes to mono before comparing, so the score is about what limiting changed in the sound, not how much louder it is, and stereo-only differences (Wide's link) don't show. MOS-LQO runs from 1 (bad) to about 4.73, ViSQOL's own ceiling for identical audio; the first two rows set the scale. Signals: the drum loop from Transient preservation, and the same loop under a sustained four-chord pad and plucked bass (`makeMix`), and exposed sustained tones with no drums: a struck piano-like chord every 2 s under a held, voice-like note with vibrato (`makeSustained`, where a clipper shaping held tones has nothing to hide behind); all in `tests/QualityMeasures.h`, 48 kHz stereo. Keel as it ships otherwise (4× oversampling, true peak 8×, ceiling −1 dB). Pairs: `keel_measure --audio=DIR`; scores: `tools/measure/visqol_section.py`.
 
-| Processing | Drum loop | Mix |
-|---|---|---|
-| Reference against itself | 4.73 | 4.73 |
-| Hard clip at the ceiling, no limiter, 8 dB over | 4.66 | 3.71 |
-| Clear, 4 dB over | 4.59 | 4.49 |
-| Clear, 8 dB over | 4.26 | 4.37 |
-| Clear, 12 dB over | 4.06 | 4.36 |
-| Dense, 8 dB over | 4.27 | 4.36 |
-| Punch, 8 dB over | 4.25 | 4.40 |
-| Steady Bass, 8 dB over | 4.23 | 4.39 |
-| Forward, 8 dB over | 4.29 | 4.39 |
-| Wide, 8 dB over | 4.26 | 4.40 |
-| Clear + Fine peaks, 8 dB over | 4.25 | 4.37 |
-| Clear + Tight true peak, 8 dB over | 4.27 | 4.37 |
-| Rounded, 8 dB over | 4.41 | 4.40 |
-| Rounded, 12 dB over | 4.16 | 4.03 |
-| Rounded at Clear's 8 dB loudness gained | 4.53 | 4.47 |
-| Clear + Lookahead 1.5 ms, 8 dB over | 4.26 | 4.39 |
+| Processing | Drum loop | Mix | Sustained |
+|---|---|---|---|
+| Reference against itself | 4.73 | 4.73 | 4.73 |
+| Hard clip at the ceiling, no limiter, 8 dB over | 4.66 | 3.71 | 4.30 |
+| Clear, 4 dB over | 4.59 | 4.49 | 4.70 |
+| Clear, 8 dB over | 4.26 | 4.37 | 4.61 |
+| Clear, 12 dB over | 4.06 | 4.36 | 4.59 |
+| Dense, 8 dB over | 4.27 | 4.36 | 4.60 |
+| Punch, 8 dB over | 4.25 | 4.40 | 4.62 |
+| Steady Bass, 8 dB over | 4.23 | 4.39 | 4.61 |
+| Forward, 8 dB over | 4.29 | 4.39 | 4.62 |
+| Wide, 8 dB over | 4.26 | 4.40 | 4.63 |
+| Clear + Fine peaks, 8 dB over | 4.25 | 4.37 | 4.61 |
+| Clear + Tight true peak, 8 dB over | 4.27 | 4.37 | 4.61 |
+| Rounded, 8 dB over | 4.41 | 4.40 | 4.69 |
+| Rounded, 12 dB over | 4.16 | 4.03 | 4.63 |
+| Rounded at Clear's 8 dB loudness gained | 4.53 | 4.47 | 4.69 |
+| Clear + Lookahead 1.5 ms, 8 dB over | 4.26 | 4.39 | 4.61 |
 
 Result: all checks passed.

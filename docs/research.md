@@ -87,6 +87,35 @@ Elephant's lasting lesson is that engineers want to shape a limiter's transient 
 
 The biggest open risks are empirical, not legal. The no-overshoot proof for box-after-min smoothing is unpublished. There is no public quantitative work on LF hold versus THD, and none on fast-plus-slow limiter architectures. The forums where current user opinion lives (Gearspace, Reddit) couldn't be sampled. The first engineering milestone should therefore be the measurement harness itself. It turns the unverified design claims into tests, and it produces the published figures that become the product's main differentiator.
 
+## Update, 2026-12-17: 2026's later releases
+
+None of these changes a scorecard figure; none publishes a true-peak, latency or
+aliasing figure for its limiter that Keel could be held against.
+
+- Naturl Audio AL-1 v1.1 (September 2026): a new main algorithm with zero
+  look-ahead and no clipping stage, and "True Peak limiting ... as a separate
+  second limiter that runs after the main limiting stage" (Keel's true-peak
+  stage has worked that way since M2). VST3, AU, AAX; no CLAP; $229
+  ([Production Expert](https://www.production-expert.com/production-expert-1/naturl-audio-updates-al-1-limiter-with-new-algorithm-and-true-peak-limiting)).
+- RevAudio RevLimiter (August 2026): multiband compression, saturation, then "an
+  adaptive true-peak limiter"; three engine modes; no CLAP; $49
+  ([Production Expert](https://www.production-expert.com/production-expert-1/revaudio-launches-two-new-plugins-revlimiter-mastering-chain-and-radio-roulette-chaos-effects-engine)).
+- Musik Hack Master Plan 2 (October 2026): "Limiter 2.0" with a Low Latency Mode,
+  "a hybrid architecture [that] combines oversampling with Antiderivative
+  Antialiasing (ADAA)" (Keel's clipper does the same) and an improved true-peak
+  circuit; no factors or figures given; $179 intro
+  ([Sonicstate](https://sonicstate.com/news/2026/10/28/musik-hack-launches-master-plan-2/)).
+- Acon Digital Mix & Mastering Suite 2 (15 December 2026): no limiter changes
+  named; its new saturation method claims "25 to 44 dB less aliasing than ... 8×
+  oversampling" by Acon's own tests
+  ([Magnetic](https://magneticmag.com/2026/12/acon-digital-mix-mastering-suite-2-adds-multiband-saturation-and-per-band-sidechaining/)).
+- FabFilter's 2026 updates to Pro-L 2 are fixes only; no Pro-L 3
+  ([KVR](https://www.kvraudio.com/news/fabfilter-releases-minor-updates-for-all-plug-ins-66697)).
+
+The trend continues: separate true-peak stages, ADAA, low-latency modes, all
+without published measurements, which keeps Keel's report its clearest
+difference.
+
 ## Update, 2026-12-06: newer limiters
 
 A research pass (web only, public pages and reviews) on limiters not covered
