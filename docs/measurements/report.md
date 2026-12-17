@@ -70,6 +70,10 @@ Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up
 | 4× oversampling, true peak 8×, clipper 75 % (knee 60 %) | −0.213 | 0 | −0.137 | 0 |
 | 32× oversampling, sample peak, clipper 75 % (knee 60 %) | 0.000 | 0 | (1.62, not guaranteed) | n/a |
 | 32× oversampling, true peak 8×, clipper 75 % (knee 60 %) | −0.213 | 0 | −0.108 | 0 |
+| 8× oversampling, sample peak, clipper 75 % (knee 60 %), exact clip | 0.000 | 0 | (0.78, not guaranteed) | n/a |
+| 8× oversampling, true peak 8×, clipper 75 % (knee 60 %), exact clip | −0.213 | 0 | −0.160 | 0 |
+| 16× oversampling, sample peak, clipper 75 % (knee 60 %), exact clip | 0.000 | 0 | (1.45, not guaranteed) | n/a |
+| 16× oversampling, true peak 8×, clipper 75 % (knee 60 %), exact clip | −0.213 | 0 | −0.137 | 0 |
 | No oversampling, sample peak, lookahead 0.1 ms | 0.000 | 0 | (8.10, not guaranteed) | n/a |
 | No oversampling, true peak 8×, lookahead 0.1 ms | −0.213 | 0 | −0.114 | 0 |
 | 4× oversampling, sample peak, lookahead 0.1 ms | 0.000 | 0 | (0.96, not guaranteed) | n/a |
@@ -341,16 +345,23 @@ Worst error where the target is reachable: 0.27 LU. Where it isn't, Input stops 
 
 ## Clipper aliasing
 
-A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA.
+A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA; Exact clip (an option, off by default) computes it in closed form at every factor, as 32× always does.
 
-| Oversampling | Plain clip | ADAA order 1 | ADAA order 2 |
-|---|---|---|---|
-| 1× | −25.2 dB | −35.7 dB | −58.4 dB |
-| 2× | −39.7 dB | −57.1 dB | −77.2 dB |
-| 4× | −52.1 dB | −73.6 dB | −92.2 dB |
-| 8× | −65.6 dB | −95.0 dB | −120.4 dB |
-| 16× | −77.4 dB | −114.1 dB | −126.5 dB |
-| 32× | −88.5 dB | −129.2 dB | −150.1 dB |
+| Oversampling | Plain clip | ADAA order 1 | ADAA order 2 | ADAA order 2, Exact clip |
+|---|---|---|---|---|
+| 1× | −25.2 dB | −35.7 dB | −58.4 dB | −58.4 dB |
+| 2× | −39.7 dB | −57.1 dB | −77.2 dB | −77.2 dB |
+| 4× | −52.1 dB | −73.6 dB | −92.2 dB | −92.2 dB |
+| 8× | −65.6 dB | −95.0 dB | −120.4 dB | −120.3 dB |
+| 16× | −77.4 dB | −114.1 dB | −126.5 dB | −147.5 dB |
+| 32× | −88.5 dB | −129.2 dB | −150.1 dB | −150.1 dB |
+
+With a knee, where the 16× column is limited by rounding (order 2, 6 dB over):
+
+| Knee | 8× | 8×, Exact clip | 16× | 16×, Exact clip |
+|---|---|---|---|---|
+| 50 % | −137.1 dB | −143.4 dB | −126.3 dB | −150.4 dB |
+| 100 % | −138.8 dB | −149.1 dB | −126.3 dB | −150.9 dB |
 
 ## Meters (EBU Tech 3341 and 3342)
 

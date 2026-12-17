@@ -104,6 +104,8 @@ namespace
             name += ", lookahead " + fixed (1000.0 * s.lookaheadSeconds, 1) + " ms";
         if (s.clipBalance > 0.0)
             name += ", clipper " + fixed (100.0 * s.clipBalance, 0) + " % (knee " + fixed (100.0 * s.clipKnee, 0) + " %)";
+        if (s.exactClip)
+            name += ", exact clip";
         return name;
     }
 
@@ -175,6 +177,16 @@ namespace
                 auto s = styleSettings ("Rounded");
                 s.oversampling = os;
                 s.truePeak = tp > 0;
+                modes.push_back (s);
+            }
+        // Exact clip (new option) where it changes the output: Rounded at 8× and 16×.
+        for (int os : { 8, 16 })
+            for (int tp : { 0, 8 })
+            {
+                auto s = styleSettings ("Rounded");
+                s.oversampling = os;
+                s.truePeak = tp > 0;
+                s.exactClip = true;
                 modes.push_back (s);
             }
 
@@ -1364,16 +1376,31 @@ namespace
         out << "## Clipper aliasing\n\n"
             << "A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, "
             << "relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. "
-            << "Keel uses second-order ADAA.\n\n"
-            << "| Oversampling | Plain clip | ADAA order 1 | ADAA order 2 |\n|---|---|---|---|\n";
+            << "Keel uses second-order ADAA; Exact clip (an option, off by default) computes it in closed form at every factor, "
+            << "as 32× always does.\n\n"
+            << "| Oversampling | Plain clip | ADAA order 1 | ADAA order 2 | ADAA order 2, Exact clip |\n|---|---|---|---|---|\n";
         const double amplitude = 2.0;
         for (int factor : { 1, 2, 4, 8, 16, 32 })
         {
             const double plain = keel::test::aliasingDb (0, factor, 0.0, keel::test::testBin, amplitude);
             const double first = keel::test::aliasingDb (1, factor, 0.0, keel::test::testBin, amplitude);
             const double second = keel::test::aliasingDb (2, factor, 0.0, keel::test::testBin, amplitude);
-            out << "| " << factor << "× | " << fixed (plain, 1) << " dB | " << fixed (first, 1) << " dB | " << fixed (second, 1) << " dB |\n";
+            const double exact = keel::test::aliasingDb (2, factor, 0.0, keel::test::testBin, amplitude, true);
+            out << "| " << factor << "× | " << fixed (plain, 1) << " dB | " << fixed (first, 1) << " dB | " << fixed (second, 1) << " dB | "
+                << fixed (exact, 1) << " dB |\n";
             check (first < plain && second < first, "ADAA ordering at " + std::to_string (factor) + "×");
+            check (exact <= second + 0.5, "Exact clip no worse at " + std::to_string (factor) + "×");
+        }
+
+        out << "\nWith a knee, where the 16× column is limited by rounding (order 2, 6 dB over):\n\n"
+            << "| Knee | 8× | 8×, Exact clip | 16× | 16×, Exact clip |\n|---|---|---|---|---|\n";
+        for (double knee : { 0.5, 1.0 })
+        {
+            out << "| " << fixed (100.0 * knee, 0) << " % |";
+            for (int factor : { 8, 16 })
+                for (bool exact : { false, true })
+                    out << " " << fixed (keel::test::aliasingDb (2, factor, knee, keel::test::testBin, amplitude, exact), 1) << " dB |";
+            out << "\n";
         }
         out << "\n";
     }

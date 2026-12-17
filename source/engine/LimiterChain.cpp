@@ -145,8 +145,9 @@ void LimiterChain::applySettings (bool structural) noexcept
     clipper.setKnee (settings.clipKnee);
     clipper.setOrder (settings.clipOrder);
     // 32x is where the subtracted form starts to lose precision; earlier factors
-    // keep it, bit for bit (see Clipper::setExactPieces).
-    clipper.setExactPieces (settings.oversampling >= 32);
+    // keep it, bit for bit, unless Exact clip asks for the closed form there too
+    // (see Clipper::setExactPieces).
+    clipper.setExactPieces (settings.oversampling >= 32 || settings.exactClip);
 
     dcFilter.setEnabled (settings.dcFilter);
 

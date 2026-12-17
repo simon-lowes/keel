@@ -147,6 +147,7 @@ private:
     std::atomic<float>* finePeaksParam = nullptr;
     std::atomic<float>* tightTruePeakParam = nullptr;
     std::atomic<float>* dcFilterParam = nullptr;
+    std::atomic<float>* exactClipParam = nullptr;
     std::atomic<float>* lookaheadParam = nullptr;
     std::atomic<float>* keyInputParam = nullptr;
     std::atomic<float>* keyGainParam = nullptr;

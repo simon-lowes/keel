@@ -143,6 +143,7 @@ namespace keel
             { ids::finePeaks, "Fine peaks: also catches the crest between samples, so steady high frequencies don't make the gain wobble." },
             { ids::tightTruePeak, "Tight: with true peak on, bounds the peak between grid points instead of keeping a safety gap, so the master comes within about 0.01 dB of the ceiling." },
             { ids::dcFilter, "DC filter: removes any DC offset before limiting, so both halves of the wave reach the ceiling alike. Leaves everything from 20 Hz up within 0.02 dB." },
+            { ids::exactClip, "Exact clip: works out the clipper's anti-aliasing exactly at every oversampling setting, so at 8x and 16x it aliases up to 25 dB less. Off keeps earlier sessions exactly as they were." },
             { ids::keyInput, "Key input: the limiter also listens to the side-chain input and turns the master down when the key goes over the ceiling. Never turns it up; the ceiling still holds. Route a signal to Keel's side-chain in your host." },
             { ids::keyGain, "Key gain: how loud the key counts. Up makes the key pull the master down sooner; down makes it count less." },
             { ids::aim, "Aim: moves Input until the master's integrated loudness reaches the target, then holds. Play the whole song (Reset the meters first to aim from the start); it never moves anything but Input." },
@@ -205,6 +206,11 @@ namespace keel
         dcFilterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::dcFilter, dcFilter);
         dcFilter.getProperties().set (helpProperty, explanationFor (ids::dcFilter));
         controls[ids::dcFilter] = &dcFilter;
+
+        addChildComponent (exactClip); // in the Advanced panel's Clipper group
+        exactClipAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::exactClip, exactClip);
+        exactClip.getProperties().set (helpProperty, explanationFor (ids::exactClip));
+        controls[ids::exactClip] = &exactClip;
 
         addChildComponent (keyInput);
         keyInputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::keyInput, keyInput);
@@ -428,6 +434,7 @@ namespace keel
             knobs[id]->label.setVisible (shouldShow);
         }
         keyInput.setVisible (shouldShow);
+        exactClip.setVisible (shouldShow);
         setSize (editorWidth, shouldShow ? advancedHeight : compactHeight);
         resized();
         repaint();
@@ -733,6 +740,8 @@ namespace keel
         groupAreas[3] = bottom.withTrimmedLeft (cell * 2).withWidth (cell * 5);
         groupAreas[4] = bottom.withTrimmedLeft (cell * 7);
         keyInput.setBounds (groupAreas[4].withHeight (18).withTrimmedTop (-2));
+        // Beside the CLIPPER title, at the group's right.
+        exactClip.setBounds (groupAreas[1].withHeight (18).withTrimmedTop (-2).removeFromRight (96));
 
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::msLink, ids::keyGain });
