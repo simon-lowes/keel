@@ -102,11 +102,11 @@ namespace keel
         juce::Slider previewTarget { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> previewTargetAttachment;
         juce::ToggleButton truePeak { "True peak" }, ditherShaping { "Shaped" }, finePeaks { "Fine peaks" }, tightTruePeak { "Tight" }, dcFilter { "DC filter" }, exactClip { "Exact clip" };
-        juce::ToggleButton keyInput { "KEY INPUT" }, aim { "Aim" };
+        juce::ToggleButton keyInput { "KEY INPUT" }, aim { "Aim" }, keyLowEnd { "Key low end" };
         juce::Slider aimTarget { juce::Slider::LinearBar, juce::Slider::TextBoxBelow };
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> aimAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> aimTargetAttachment;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyInputAttachment;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyInputAttachment, keyLowEndAttachment;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> truePeakAttachment, shapingAttachment, finePeaksAttachment, tightAttachment, dcFilterAttachment, exactClipAttachment;
         juce::ComboBox dither, ditherShape, style, deliveryCheck;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAttachment, ditherShapeAttachment, deliveryAttachment;

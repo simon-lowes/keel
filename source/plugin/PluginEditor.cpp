@@ -146,6 +146,7 @@ namespace keel
             { ids::exactClip, "Exact clip: works out the clipper's anti-aliasing exactly at every oversampling setting, so at 8x and 16x it aliases up to 25 dB less. Off keeps earlier sessions exactly as they were." },
             { ids::keyInput, "Key input: the limiter also listens to the side-chain input and turns the master down when the key goes over the ceiling. Never turns it up; the ceiling still holds. Route a signal to Keel's side-chain in your host." },
             { ids::keyGain, "Key gain: how loud the key counts. Up makes the key pull the master down sooner; down makes it count less." },
+            { ids::keyLowEnd, "Key low end: with a key, the low-end hold times itself from the key's bass, not this track's. Two instances keyed by the same mix then hold alike and keep their balance. Off keeps earlier sessions exactly as they were." },
             { ids::aim, "Aim: moves Input until the master's integrated loudness reaches the target, then holds. Play the whole song (Reset the meters first to aim from the start); it never moves anything but Input." },
             { ids::aimTarget, "Aim target: the integrated loudness Aim steers the master to, in LUFS." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
@@ -216,6 +217,11 @@ namespace keel
         keyInputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::keyInput, keyInput);
         keyInput.getProperties().set (helpProperty, explanationFor (ids::keyInput));
         controls[ids::keyInput] = &keyInput;
+
+        addChildComponent (keyLowEnd); // in the Advanced panel's Low End group
+        keyLowEndAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::keyLowEnd, keyLowEnd);
+        keyLowEnd.getProperties().set (helpProperty, explanationFor (ids::keyLowEnd));
+        controls[ids::keyLowEnd] = &keyLowEnd;
 
         addAndMakeVisible (aim);
         aimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.parameters, ids::aim, aim);
@@ -435,6 +441,7 @@ namespace keel
         }
         keyInput.setVisible (shouldShow);
         exactClip.setVisible (shouldShow);
+        keyLowEnd.setVisible (shouldShow);
         setSize (editorWidth, shouldShow ? advancedHeight : compactHeight);
         resized();
         repaint();
@@ -742,6 +749,8 @@ namespace keel
         keyInput.setBounds (groupAreas[4].withHeight (18).withTrimmedTop (-2));
         // Beside the CLIPPER title, at the group's right.
         exactClip.setBounds (groupAreas[1].withHeight (18).withTrimmedTop (-2).removeFromRight (96));
+        // Beside the LOW END title, at the group's right.
+        keyLowEnd.setBounds (groupAreas[2].withHeight (18).withTrimmedTop (-2).removeFromRight (110));
 
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::msLink, ids::keyGain });

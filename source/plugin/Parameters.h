@@ -64,6 +64,9 @@ namespace keel::ids
     // Key Gain (LimiterChain). Off by default; not part of any style.
     inline constexpr const char* keyInput = "keyInput";
     inline constexpr const char* keyGain = "keyGain";
+    // Key Low End: with a key, the low-end hold and low-band link time themselves
+    // from the key's bass (LimiterChain). Off by default; not part of any style.
+    inline constexpr const char* keyLowEnd = "keyLowEnd";
 
     // Aim: moves Input until the master's integrated loudness reaches Aim Target
     // (LoudnessAim). Off by default; it only ever moves the Input control.

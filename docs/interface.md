@@ -160,6 +160,14 @@ nothing routed, is the same as none. The switch reads "KEY: NONE ROUTED"
 while it's on and the host sends nothing. Measured in the report's
 "External key" section.
 
+**Key low end** (Advanced, beside the Low End title; off by default, not part
+of any style): with a key, the low-end hold and low-band link time
+themselves from the key's bass instead of this track's. Two instances keyed
+by the same mix then hold alike, so their gains move as one: in the report's
+linked-stems case the mismatch falls from 1.31 dB to 0.00 dB. The hold only
+widens the fast stage's minimum window, so the ceiling holds (tested). With
+no key, or off, it plays exactly as before.
+
 ## Measurements
 
 `tools/measure` writes `docs/measurements/report.md`: ceiling overs in every

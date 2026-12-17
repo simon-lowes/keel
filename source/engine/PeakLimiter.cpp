@@ -323,6 +323,13 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
 
 void PeakLimiter::process (float* const* channels, int numChannels, int numSamples, const float* gainLimit) noexcept
 {
+    process (channels, numChannels, numSamples, gainLimit, nullptr, nullptr);
+}
+
+void PeakLimiter::process (float* const* channels, int numChannels, int numSamples, const float* gainLimit,
+                           const float* bassLevel, const double* bassMono) noexcept
+{
+    const bool otherBass = bassLevel != nullptr && bassMono != nullptr;
     const int used = std::min (numChannels, channelCount);
     const bool lowEnd = settings.lowEndHold > 0.0;
     const double adaptivity = std::clamp (settings.releaseAdaptivity, 0.0, 1.0);
@@ -358,7 +365,12 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
         }
 
         if (lowEnd || bassForLink)
-            analyseBass (peak, sum / std::max (used, 1));
+        {
+            if (otherBass)
+                analyseBass (bassLevel[i], bassMono[i]);
+            else
+                analyseBass (peak, sum / std::max (used, 1));
+        }
 
         std::size_t hold = holdSamples;
         if (lowEnd)
