@@ -96,7 +96,8 @@ jobs:
         run: |
           curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/${{ matrix.pluginval }}"
           echo "${{ matrix.pluginval_sha256 }}  pluginval.zip" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
-          unzip -q pluginval.zip
+          # The Windows image no longer ships unzip in Git Bash; 7-Zip is preinstalled there.
+          if command -v unzip >/dev/null; then unzip -q pluginval.zip; else 7z x -y pluginval.zip >/dev/null; fi
           VST3=$(find build -type d -name "Keel.vst3" -path "*Release*" | head -n 1)
           [ -n "$VST3" ] || VST3=$(find build -type d -name "Keel.vst3" | head -n 1)
           echo "Validating $VST3"
