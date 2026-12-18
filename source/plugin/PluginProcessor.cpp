@@ -446,7 +446,7 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
 }
 
-void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) KEEL_NONBLOCKING
 {
     juce::ScopedNoDenormals noDenormals;
 

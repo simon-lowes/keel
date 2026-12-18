@@ -389,15 +389,67 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  sanitizers:
-    name: Engine (address + undefined sanitizers)
+  checks:
+    # Catches what a Release build can't: RealtimeSanitizer stops a test the moment
+    # anything marked KEEL_NONBLOCKING (processBlock, LimiterChain::process,
+    # ListenStage, LoudnessAim::hop) allocates, frees, locks or waits; ASan+UBSan
+    # finds memory errors, leaks and UB across engine and plug-in; Debug fails on
+    # any unexpected JUCE jassert or leak (tests/plugin/Main.cpp).
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Realtime sanitizer (Linux)
+            build_type: RelWithDebInfo
+            sanitize: realtime
+            clang: true
+            ctest_args: ""
+          - name: Address and undefined behaviour sanitizers (Linux)
+            build_type: RelWithDebInfo
+            sanitize: address,undefined
+            clang: true
+            ctest_args: ""
+          - name: Debug (Linux)
+            build_type: Debug
+            sanitize: ""
+            clang: false
+            ctest_args: --label-exclude "^stress$"
+
+    env:
+      RTSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Install dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libasound2-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev \
+            libfreetype-dev libfontconfig1-dev libgtk-3-dev ladspa-sdk xvfb
+
+      - name: Install Clang 20
+        if: matrix.clang
+        run: |
+          sudo apt-get install -y --no-install-recommends clang-20 libclang-rt-20-dev
+          echo "CC=clang-20" >> "$GITHUB_ENV"
+          echo "CXX=clang++-20" >> "$GITHUB_ENV"
+
+      - name: Restore dependencies
+        uses: actions/cache/restore@v6
+        with:
+          path: build/_deps
+          key: deps-ubuntu-24.04-${{ hashFiles('cmake/Dependencies.cmake') }}
+
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DKEEL_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKEEL_SANITIZE=address,undefined
+        run: cmake -S . -B build -G Ninja -DKEEL_BUILD_CLAP=OFF -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DKEEL_SANITIZE=${{ matrix.sanitize }}
+
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --target keel_tests keel_plugin_tests --parallel
+
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --parallel 2 ${{ matrix.ctest_args }} --no-tests=error --output-on-failure

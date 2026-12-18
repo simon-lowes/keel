@@ -76,7 +76,7 @@ void ListenStage::resetIntegrated() noexcept
     distortionMeter.resetOverall();
 }
 
-void ListenStage::captureDry (const float* const* input, int numChannels, int numSamples) noexcept
+void ListenStage::captureDry (const float* const* input, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING
 {
     const int n = std::min (numSamples, maxBlock);
     for (int ch = 0; ch < channelCount; ++ch)
@@ -108,7 +108,7 @@ double ListenStage::previewGainFor (double loudness, double truePeakDb, double t
     return gain;
 }
 
-void ListenStage::render (float* const* wet, int numChannels, int numSamples, int delaySamples, const Settings& settings) noexcept
+void ListenStage::render (float* const* wet, int numChannels, int numSamples, int delaySamples, const Settings& settings) noexcept KEEL_NONBLOCKING
 {
     const int n = std::min (numSamples, maxBlock);
     const int channels = std::min (numChannels, channelCount);

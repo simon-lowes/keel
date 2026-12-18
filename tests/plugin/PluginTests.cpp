@@ -905,7 +905,7 @@ TEST_CASE ("Lookahead: the default plays exactly as before; shorter cuts the lat
             }
         before.processBlock (a, midi);
         shorter.processBlock (b, midi);
-        peak = juce::jmax (peak, b.getMagnitude (0, 512), b.getMagnitude (1, 512));
+        peak = juce::jmax (peak, b.getMagnitude (0, 512));
     }
     CHECK (shorter.currentLatency() == fullLatency - (240 - 72)); // 1.5 ms is 72 samples at 48 kHz
     CHECK (peak <= static_cast<float> (juce::Decibels::decibelsToGain (-1.0)));

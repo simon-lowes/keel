@@ -5,6 +5,7 @@
 #include "Dither.h"
 #include "Oversampler.h"
 #include "PeakLimiter.h"
+#include "Realtime.h"
 #include "SlowStage.h"
 #include "TruePeakStage.h"
 
@@ -164,12 +165,12 @@ public:
     void setSettings (const Settings& newSettings) noexcept;
     const Settings& getSettings() const noexcept { return settings; }
 
-    void process (float* const* channels, int numChannels, int numSamples) noexcept;
+    void process (float* const* channels, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING;
 
     /** As process(), also listening to an external key (keyChannels channels,
         numSamples each, read only; at most the channel count given to prepare()
         is used). nullptr or no channels: exactly process() without a key. */
-    void process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept;
+    void process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept KEEL_NONBLOCKING;
 
     int getLatencySamples() const noexcept;
 
