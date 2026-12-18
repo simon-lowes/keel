@@ -60,3 +60,17 @@ if(KEEL_BUILD_CLAP)
         CLAP_ID "com.keel.keel"
         CLAP_FEATURES audio-effect limiter mastering stereo)
 endif()
+
+# Every macOS bundle signed (ad hoc until there is a Developer ID). JUCE signs only the
+# VST3, and before it writes the VST3's moduleinfo.json, which breaks that seal; the
+# Audio Unit, CLAP and app it leaves unsigned. Signed again here, last, wherever the
+# signature doesn't check out (.github/workflows/build.yml checks the installed bundles).
+if(APPLE)
+    foreach(format IN ITEMS VST3 AU CLAP Standalone)
+        if(TARGET Keel_${format})
+            add_custom_command(TARGET Keel_${format} POST_BUILD
+                COMMAND sh -c "codesign --verify \"$0\" 2>/dev/null || codesign --force --sign - \"$0\"" "$<TARGET_BUNDLE_DIR:Keel_${format}>"
+                VERBATIM)
+        endif()
+    endforeach()
+endif()
