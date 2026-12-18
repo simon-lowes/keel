@@ -22,6 +22,7 @@ struct AimRun
     double finalGainDb = 0.0;
     double settledAfterSeconds = -1.0; // first time Aim reported settled; -1: never
     double laterIntegrated = 0.0;      // the master's integrated loudness over the second half
+    double wholeIntegrated = 0.0;      // the master's integrated loudness over the whole run
     float samplePeak = 0.0f;           // of the master, whole run
     bool atLimit = false;
     std::vector<double> gainPerSecond;
@@ -89,6 +90,7 @@ inline AimRun runAim (const Buffer& song, double seconds, double target, const L
 
     run.finalGainDb = gainDb;
     run.laterIntegrated = later.getIntegrated();
+    run.wholeIntegrated = output.getIntegrated();
     run.atLimit = aim.isAtLimit();
     return run;
 }

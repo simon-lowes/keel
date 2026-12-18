@@ -1896,6 +1896,8 @@ namespace
     }
 
     //==========================================================================
+    void aimSinglePass (const keel::LimiterChain::Settings& s, double sampleRate);
+
     void aimSection()
     {
         out << "## Aim\n\n"
@@ -2001,6 +2003,65 @@ namespace
         }
         out << "\nWorst error where the target is reachable: " << fixed (worst, 2) << " LU. Where it isn't, Input stops at the end "
             << "of its range (0 or 24 dB) and Aim says so.\n\n";
+
+        aimSinglePass (s, sampleRate);
+    }
+
+    // One play of a three-minute song, start to finish, with Aim on from Input 0 dB: what a user gets by playing the
+    // song through once and then bouncing it at the Input Aim left. Measurement only; nothing here is checked against
+    // the 0.3 LU target, since a single pass is not how the table above runs Aim.
+    void aimSinglePass (const keel::LimiterChain::Settings& s, double sampleRate)
+    {
+        keel::test::Buffer song (2);
+        {
+            const auto seconds = [sampleRate] (double t) { return static_cast<int> (sampleRate * t); };
+            auto add = [&song, sampleRate] (const keel::test::Buffer& part, double gain, double fadeIn, double fadeOut)
+            {
+                const auto n = part[0].size();
+                for (std::size_t ch = 0; ch < 2; ++ch)
+                    for (std::size_t i = 0; i < n; ++i)
+                    {
+                        double g = gain;
+                        if (fadeIn > 0.0)
+                            g *= std::min (1.0, static_cast<double> (i) / (fadeIn * sampleRate));
+                        if (fadeOut > 0.0)
+                            g *= std::min (1.0, static_cast<double> (n - i) / (fadeOut * sampleRate));
+                        song[ch].push_back (static_cast<float> (g * part[ch][i]));
+                    }
+            };
+            add (keel::test::makeSustained (2, seconds (8.0), sampleRate), 0.25, 2.0, 0.0);   // intro
+            add (keel::test::makeMix (2, seconds (24.0), sampleRate, 3), 0.3, 0.0, 0.0);       // verse
+            add (keel::test::makeDrumLoop (2, seconds (24.0), sampleRate, 4), 0.9, 0.0, 0.0);  // chorus
+            add (keel::test::makeMix (2, seconds (24.0), sampleRate, 6), 0.3, 0.0, 0.0);       // second verse
+            add (keel::test::makeDrumLoop (2, seconds (24.0), sampleRate, 7), 0.9, 0.0, 0.0);  // second chorus
+            add (keel::test::makeSustained (2, seconds (16.0), sampleRate), 0.2, 0.0, 0.0);    // breakdown
+            add (keel::test::makeMix (2, seconds (16.0), sampleRate, 8), 0.6, 0.0, 0.0);       // bridge
+            add (keel::test::makeMix (2, seconds (32.0), sampleRate, 5), 0.9, 0.0, 0.0);       // last chorus
+            add (keel::test::makeSustained (2, seconds (16.0), sampleRate), 0.25, 0.0, 12.0);  // outro
+            scale (song, s.ceiling);
+        }
+        const double songSeconds = static_cast<double> (song[0].size()) / sampleRate;
+
+        out << "### Single pass\n\n"
+            << "A " << fixed (songSeconds, 0) << " s song (intro, verse, chorus, verse, chorus, breakdown of held tones, bridge, "
+            << "last chorus, fading outro) played once, start to finish, from Input 0 dB with Aim on. *During the pass* is the "
+            << "master's integrated loudness over that one play, Aim's approach included; *bounce* is a second play at the Input "
+            << "Aim left, as an offline bounce after the pass would read. Ideal Input by bisection over a whole play. "
+            << "Measurement only: not checked against the 0.3 LU target above.\n\n"
+            << "| Target (LUFS) | Input found (dB) | Ideal Input (dB) | During the pass (LUFS) | Bounce (LUFS) | Bounce error (LU) | Max sample peak (dB) |\n"
+            << "|---|---|---|---|---|---|---|\n";
+
+        for (const double target : { -14.0, -11.0, -9.0 })
+        {
+            const auto run = keel::test::runAim (song, songSeconds, target, s, sampleRate);
+            const double ideal = keel::test::idealGain (song, 2.0 * songSeconds, target, s, sampleRate);
+            const double bounce = keel::test::fixedGainLoudness (song, 2.0 * songSeconds, run.finalGainDb, s, sampleRate);
+            out << "| " << fixed (target, 0) << " | " << fixed (run.finalGainDb, 2) << " | " << fixed (ideal, 2) << " | "
+                << fixed (run.wholeIntegrated, 2) << " | " << fixed (bounce, 2) << " | " << fixed (bounce - target, 2) << " | "
+                << fixed (20.0 * std::log10 (run.samplePeak), 2) << " |\n";
+            check (run.samplePeak <= s.ceiling, "Aim, single pass: sample peak over the ceiling");
+        }
+        out << "\n";
     }
 }
 
