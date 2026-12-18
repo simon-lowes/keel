@@ -357,20 +357,20 @@ Steady Link (new, 0 % by default, which is how Keel always played): below Stereo
 
 ## Aim
 
-Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds (`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain must add; what it adds at the current gain is measured as a power ratio of momentary loudness over a window, 2 s at first, then 16 s once on target and doubling (up to 64 s), so sections don't make it chase. Each run below loops the song (six passes for the sectioned songs) from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); the master's integrated loudness is measured over the second half of the run. The ideal Input is found separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.
+Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds (`source/engine/LoudnessAim.h`). It keeps the input's momentary loudness (before the Input gain) per 0.5 dB bin, and what the limiter does to the loudness per 0.5 dB bin of drive (input plus Input gain); every 2 s it predicts the master's integrated loudness over everything heard so far at any gain, and solves for the target, so a section only moves the answer by its share of the song. Each run below loops the song (six passes for the sectioned songs) from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); the master's integrated loudness is measured over the second half of the run. The ideal Input is found separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.
 
 | Song | Target (LUFS) | Run (s) | On target after (s) | Input found (dB) | Ideal Input (dB) | Master, second half (LUFS) | Error (LU) | Max sample peak (dB) |
 |---|---|---|---|---|---|---|---|---|
-| Drum loop | −14 | 40 | 7.5 | 4.07 | 3.95 | −13.95 | 0.05 | −1.22 |
-| Drum loop | −11 | 40 | 10.0 | 10.04 | 10.18 | −11.07 | −0.07 | −1.22 |
-| Drum loop | −9 | 40 | 15.0 | 15.73 | 16.01 | −9.11 | −0.11 | −1.21 |
-| Mix | −11 | 40 | 5.0 | 2.05 | 2.05 | −10.99 | 0.01 | −1.21 |
-| Mix | −9 | 40 | 7.5 | 5.13 | 5.08 | −8.96 | 0.04 | −1.21 |
-| Verse and chorus (32 s) | −14 | 192 | 7.5 | 6.57 | 6.31 | −13.73 | 0.27 | −1.26 |
-| Verse and chorus (32 s) | −11 | 192 | 7.5 | 11.02 | 10.79 | −10.81 | 0.19 | −1.21 |
-| Intro, breakdown, outro (72 s) | −14 | 432 | 10.0 | 4.54 | 4.37 | −13.72 | 0.28 | −1.21 |
-| Intro, breakdown, outro (72 s) | −11 | 432 | 10.0 | 11.11 | 11.00 | −10.81 | 0.19 | −1.21 |
-| Intro, breakdown, outro (72 s) | −9 | 432 | 15.0 | 15.69 | 15.51 | −8.98 | 0.02 | −1.21 |
+| Drum loop | −14 | 40 | 7.5 | 4.04 | 3.95 | −13.97 | 0.03 | −1.22 |
+| Drum loop | −11 | 40 | 7.5 | 10.17 | 10.18 | −11.01 | −0.01 | −1.22 |
+| Drum loop | −9 | 40 | 15.0 | 16.02 | 16.01 | −9.00 | 0.00 | −1.21 |
+| Mix | −11 | 40 | 5.0 | 2.06 | 2.05 | −10.98 | 0.02 | −1.21 |
+| Mix | −9 | 40 | 7.5 | 4.97 | 5.08 | −9.03 | −0.03 | −1.21 |
+| Verse and chorus (32 s) | −14 | 192 | 7.5 | 6.49 | 6.31 | −13.88 | 0.12 | −1.26 |
+| Verse and chorus (32 s) | −11 | 192 | 7.5 | 10.91 | 10.79 | −10.93 | 0.07 | −1.21 |
+| Intro, breakdown, outro (72 s) | −14 | 432 | 10.0 | 4.53 | 4.37 | −13.72 | 0.28 | −1.21 |
+| Intro, breakdown, outro (72 s) | −11 | 432 | 10.0 | 11.20 | 11.00 | −10.91 | 0.09 | −1.21 |
+| Intro, breakdown, outro (72 s) | −9 | 432 | 12.5 | 15.57 | 15.51 | −8.98 | 0.02 | −1.21 |
 | Mix (already louder) | −16 | 30 | at the end of Input's range | 0.00 | 0.00 | −12.88 | 3.12 | −1.65 |
 | Mix (out of reach) | −6 | 60 | at the end of Input's range | 24.00 | 24.00 | −7.90 | −1.90 | −1.21 |
 
@@ -382,9 +382,9 @@ A 184 s song (intro, verse, chorus, verse, chorus, breakdown of held tones, brid
 
 | Target (LUFS) | Input found (dB) | Ideal Input (dB) | During the pass (LUFS) | Bounce (LUFS) | Bounce error (LU) | Max sample peak (dB) |
 |---|---|---|---|---|---|---|
-| −14 | 7.44 | 4.53 | −11.65 | −12.36 | 1.64 | −1.21 |
-| −11 | 13.01 | 10.58 | −9.87 | −9.99 | 1.01 | −1.21 |
-| −9 | 17.88 | 15.57 | −8.56 | −8.38 | 0.62 | −1.21 |
+| −14 | 4.40 | 4.53 | −12.20 | −14.09 | −0.09 | −1.21 |
+| −11 | 10.55 | 10.58 | −10.30 | −11.01 | −0.01 | −1.21 |
+| −9 | 14.85 | 15.57 | −8.97 | −9.25 | −0.25 | −1.21 |
 
 ## Clipper aliasing
 

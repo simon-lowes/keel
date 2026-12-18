@@ -464,7 +464,10 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     latencyNeeded = limiter.getLatencySamples();
 
     if (meterResetRequested.exchange (false))
+    {
         listen.resetIntegrated();
+        aim.reset(); // Aim's history of the song starts again with the meters'
+    }
 
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
     const auto listenSettings = readListenSettings (inputGain.getTargetValue());

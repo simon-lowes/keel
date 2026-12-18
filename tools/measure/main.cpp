@@ -1902,9 +1902,10 @@ namespace
     {
         out << "## Aim\n\n"
             << "Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds "
-            << "(`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain "
-            << "must add; what it adds at the current gain is measured as a power ratio of momentary loudness over a window, "
-            << "2 s at first, then 16 s once on target and doubling (up to 64 s), so sections don't make it chase. Each run below loops "
+            << "(`source/engine/LoudnessAim.h`). It keeps the input's momentary loudness (before the Input gain) per 0.5 dB bin, "
+            << "and what the limiter does to the loudness per 0.5 dB bin of drive (input plus Input gain); every 2 s it predicts "
+            << "the master's integrated loudness over everything heard so far at any gain, and solves for the target, so a "
+            << "section only moves the answer by its share of the song. Each run below loops "
             << "the song (six passes for the sectioned songs) "
             << "from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); "
             << "the master's integrated loudness is measured over the second half of the run. The ideal Input is found "
