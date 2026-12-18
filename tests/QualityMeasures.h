@@ -327,6 +327,38 @@ namespace keel::test
         return buffer;
     }
 
+    /** A stereo mix whose channels need different amounts of limiting, for stereo
+        linking: the sustained piano and voice (makeSustained) identical in both
+        channels, so centred; the drum loop hard left; and a bright held synth
+        (A3 and E4, 10 harmonics each) hard right, 4 s on and 4 s off with 50 ms
+        fades, so the right channel spends long stretches louder than the left.
+        Two channels; peak normalised to 1. */
+    inline Buffer makeWideMix (int samples, double sampleRate)
+    {
+        const auto pad = makeSustained (1, samples, sampleRate);
+        const auto drums = makeDrumLoop (1, samples, sampleRate, 7);
+        auto buffer = makeBuffer (2, samples);
+        const double nyquist = 0.5 * sampleRate, twoPi = 2.0 * std::numbers::pi;
+        for (int n = 0; n < samples; ++n)
+        {
+            const auto i = static_cast<std::size_t> (n);
+            const double t = n / sampleRate, tCycle = std::fmod (t, 8.0);
+            const double gate = tCycle < 4.0 ? std::min (1.0, tCycle / 0.05) * std::min (1.0, (4.0 - tCycle) / 0.05) : 0.0;
+            double synth = 0.0;
+            for (double f0 : { 220.0, 329.63 })
+                for (int h = 1; h <= 10 && h * f0 < nyquist; ++h)
+                    synth += std::sin (twoPi * h * f0 * t + 0.7 * h) / h;
+            buffer[0][i] = static_cast<float> (0.45 * pad[0][i] + 0.9 * drums[0][i]);
+            buffer[1][i] = static_cast<float> (0.45 * pad[0][i] + 0.3 * gate * synth);
+        }
+
+        const float peak = samplePeak (buffer);
+        for (auto& channel : buffer)
+            for (auto& v : channel)
+                v /= peak;
+        return buffer;
+    }
+
     /** Peak over RMS of all channels, in dB, from sample `from` on. */
     inline double crestFactorDb (const Buffer& buffer, std::size_t from = 0)
     {

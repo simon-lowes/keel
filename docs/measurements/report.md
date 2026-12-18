@@ -86,6 +86,18 @@ Torture material (noise, impulses, square bursts, sines up to and at Nyquist, up
 | 4× oversampling, true peak 8×, lookahead 1.5 ms | −0.213 | 0 | −0.154 | 0 |
 | 32× oversampling, sample peak, lookahead 1.5 ms | 0.000 | 0 | (0.70, not guaranteed) | n/a |
 | 32× oversampling, true peak 8×, lookahead 1.5 ms | −0.213 | 0 | −0.131 | 0 |
+| No oversampling, sample peak, stereo link 50 %, steady link 100 % | 0.000 | 0 | (7.46, not guaranteed) | n/a |
+| No oversampling, true peak 8×, stereo link 50 %, steady link 100 % | −0.213 | 0 | −0.112 | 0 |
+| 4× oversampling, sample peak, stereo link 50 %, steady link 100 % | 0.000 | 0 | (0.53, not guaranteed) | n/a |
+| 4× oversampling, true peak 8×, stereo link 50 %, steady link 100 % | −0.213 | 0 | −0.143 | 0 |
+| 32× oversampling, sample peak, stereo link 50 %, steady link 100 % | 0.000 | 0 | (0.68, not guaranteed) | n/a |
+| 32× oversampling, true peak 8×, stereo link 50 %, steady link 100 % | −0.213 | 0 | −0.134 | 0 |
+| No oversampling, sample peak, stereo link 0 %, steady link 100 % | 0.000 | 0 | (7.46, not guaranteed) | n/a |
+| No oversampling, true peak 8×, stereo link 0 %, steady link 100 % | −0.213 | 0 | −0.112 | 0 |
+| 4× oversampling, sample peak, stereo link 0 %, steady link 100 % | 0.000 | 0 | (0.53, not guaranteed) | n/a |
+| 4× oversampling, true peak 8×, stereo link 0 %, steady link 100 % | −0.213 | 0 | −0.143 | 0 |
+| 32× oversampling, sample peak, stereo link 0 %, steady link 100 % | 0.000 | 0 | (0.68, not guaranteed) | n/a |
+| 32× oversampling, true peak 8×, stereo link 0 %, steady link 100 % | −0.213 | 0 | −0.134 | 0 |
 
 ## Latency and null
 
@@ -330,6 +342,19 @@ Two stems limited by two instances, as when a drum bus and a music bus are limit
 | Keyed by the sum of both stems | 6.3 | 6.3 | 1.31 | 0.19 | −0.20 |
 | Keyed by the sum, Key Low End on | 6.3 | 6.3 | 0.00 | 0.00 | −0.20 |
 
+## Steady link
+
+Steady Link (new, 0 % by default, which is how Keel always played): below Stereo Link 100 %, each channel's fast stage limits its own peaks, and Steady Link shares only the slow part of the gain. Each channel keeps a 0.25 s average of its log gain, and every channel is turned down by Steady Link × how far its average sits above the lowest one. That can only lower a gain, so the ceiling holds (tested). Signal: the wide mix (`makeWideMix`: piano and voice centred, drums hard left, a held synth hard right 4 s on and 4 s off), 8 dB over, 44.1 kHz, 20 s; style settings otherwise as named. Each channel's gain is fitted every 5 ms; *image wander* is the RMS difference between the channels' gains averaged over 0.3 s (the centred parts move off centre by this much); *fast movement* is the RMS of each channel's gain about its own 0.3 s average (the right channel has no drums, so its fast movement is the left channel's drums pulling it down).
+
+| Settings | Image wander | Fast movement, right (no drums) | Fast movement, left (drums) | Loudness gained | Within ceiling |
+|---|---|---|---|---|---|
+| Clear (stereo link 100 %) | 0.01 dB | 0.84 dB | 0.84 dB | 3.05 LU | yes |
+| Wide (stereo link 50 %) | 1.56 dB | 0.65 dB | 0.82 dB | 3.26 LU | yes |
+| Wide, steady link 50 % | 0.85 dB | 0.66 dB | 0.82 dB | 3.11 LU | yes |
+| Wide, steady link 100 % | 0.39 dB | 0.66 dB | 0.82 dB | 2.99 LU | yes |
+| Wide, stereo link 0 %, steady link 0 % | 2.95 dB | 0.54 dB | 0.97 dB | 3.57 LU | yes |
+| Wide, stereo link 0 %, steady link 100 % | 0.76 dB | 0.54 dB | 0.95 dB | 2.98 LU | yes |
+
 ## Aim
 
 Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds (`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain must add; what it adds at the current gain is measured per input level (0.5 LU bins of momentary loudness, each drawn towards the window's overall ratio by how few hops it holds) over a window, 2 s at first, then 16 s once on target and doubling (up to 64 s), and applied to every level the song has played since Aim was switched on, gated as integrated loudness is, so a window holding only some sections doesn't stand in for the whole song. Each run below loops the song (six passes for the sectioned songs) from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); the master's integrated loudness is measured over the second half of the run. The ideal Input is found separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.
@@ -449,6 +474,8 @@ Time to process 10 s of stereo music-like material (a sum of sines driven about 
 | 4× oversampling, true peak 16× | 2.55 % |
 | 4× oversampling, true peak 8×, DC filter | 2.07 % |
 | 4× oversampling, true peak 8×, Rounded style (clipper takes most peaks) | 2.47 % |
+| 4× oversampling, true peak 8×, Wide style (stereo link 50 %) | 2.89 % |
+| 4× oversampling, true peak 8×, Wide style, steady link 100 % | 3.44 % |
 | 4× oversampling, true peak 8×, lookahead 1.5 ms | 2.06 % |
 | 4× oversampling, true peak 8×, Key Input on (an unrelated key) | 2.49 % |
 | 4× oversampling, true peak 8×, Key Input on (an unrelated key), Key Low End on | 2.49 % |

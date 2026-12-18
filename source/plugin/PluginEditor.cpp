@@ -133,6 +133,7 @@ namespace keel
             { ids::midWeight, "Mid detection: how much the midrange drives the ride. Detection only, never an EQ." },
             { ids::highWeight, "High detection: how much the top end drives the ride. Detection only, never an EQ." },
             { ids::stereoLink, "Stereo link: 100% moves both channels together; lower lets each limit more on its own." },
+            { ids::steadyLink, "Steady link: below 100% stereo link, shares only the slow part of the gain, so a louder channel doesn't pull the image while each peak still stays in its own channel. 0% is how earlier sessions played." },
             { ids::msLink, "M/S link: how much the side signal counts when the ride decides how loud it is." },
             { ids::clipBalance, "Clip balance: how much of the peak reduction an anti-aliased clipper takes before the limiter." },
             { ids::clipKnee, "Clip knee: how gently the clipper bends into its threshold. 0% hard, 100% softest." },
@@ -185,7 +186,8 @@ namespace keel
                  { ids::clipBalance, "Clip Balance" }, { ids::clipKnee, "Clip Knee" },
                  { ids::lowEndHold, "Low-end Hold" }, { ids::lowBandLink, "Low-band Link" },
                  { ids::lowWeight, "Low" }, { ids::midWeight, "Mid" }, { ids::highWeight, "High" },
-                 { ids::stereoLink, "Stereo Link" }, { ids::msLink, "M/S Link" }, { ids::keyGain, "Key Gain" } })
+                 { ids::stereoLink, "Stereo Link" }, { ids::steadyLink, "Steady Link" }, { ids::msLink, "M/S Link" },
+                 { ids::keyGain, "Key Gain" } })
             addKnob (id, name, true);
 
         addAndMakeVisible (truePeak);
@@ -733,19 +735,19 @@ namespace keel
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
 
-        // Advanced panel: timing and clipper (eight) above; low end, detection and key (eight) below.
+        // Advanced panel: timing and clipper (eight) above; low end, detection and stereo, and key (nine) below.
         advancedArea = { 0, compactHeight - 30, getWidth(), advancedHeight - compactHeight };
         auto rows = advancedArea.reduced (16, 10);
         auto top = rows.removeFromTop (rows.getHeight() / 2);
         auto bottom = rows;
         const int topCell = top.getWidth() / 8;
-        const int cell = bottom.getWidth() / 8;
+        const int cell = bottom.getWidth() / 9;
 
         groupAreas[0] = top.withWidth (topCell * 6);
         groupAreas[1] = top.withTrimmedLeft (topCell * 6);
         groupAreas[2] = bottom.withWidth (cell * 2);
-        groupAreas[3] = bottom.withTrimmedLeft (cell * 2).withWidth (cell * 5);
-        groupAreas[4] = bottom.withTrimmedLeft (cell * 7);
+        groupAreas[3] = bottom.withTrimmedLeft (cell * 2).withWidth (cell * 6);
+        groupAreas[4] = bottom.withTrimmedLeft (cell * 8);
         keyInput.setBounds (groupAreas[4].withHeight (18).withTrimmedTop (-2));
         // Beside the CLIPPER title, at the group's right.
         exactClip.setBounds (groupAreas[1].withHeight (18).withTrimmedTop (-2).removeFromRight (96));
@@ -753,7 +755,7 @@ namespace keel
         keyLowEnd.setBounds (groupAreas[2].withHeight (18).withTrimmedTop (-2).removeFromRight (110));
 
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
-        layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::msLink, ids::keyGain });
+        layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::steadyLink, ids::msLink, ids::keyGain });
 
         help.setBounds (12, getHeight() - 28, getWidth() - 24, 26);
     }

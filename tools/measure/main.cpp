@@ -106,6 +106,8 @@ namespace
             name += ", clipper " + fixed (100.0 * s.clipBalance, 0) + " % (knee " + fixed (100.0 * s.clipKnee, 0) + " %)";
         if (s.exactClip)
             name += ", exact clip";
+        if (s.steadyLink > 0.0)
+            name += ", stereo link " + fixed (100.0 * s.stereoLink, 0) + " %, steady link " + fixed (100.0 * s.steadyLink, 0) + " %";
         return name;
     }
 
@@ -200,6 +202,19 @@ namespace
                     s.oversampling = os;
                     s.truePeak = tp > 0;
                     s.lookaheadSeconds = lookahead;
+                    modes.push_back (s);
+                }
+
+        // Steady link (new option) with Wide's unlinked stages, and fully unlinked.
+        for (double stereo : { 0.5, 0.0 })
+            for (int os : { 1, 4, 32 })
+                for (int tp : { 0, 8 })
+                {
+                    auto s = styleSettings ("Wide");
+                    s.oversampling = os;
+                    s.truePeak = tp > 0;
+                    s.stereoLink = stereo;
+                    s.steadyLink = 1.0;
                     modes.push_back (s);
                 }
 
@@ -1040,6 +1055,130 @@ namespace
     }
 
     //==========================================================================
+    struct StereoFigures
+    {
+        double wander = 0.0, rightMovement = 0.0, leftMovement = 0.0, gained = 0.0;
+        bool withinCeiling = false;
+    };
+
+    /** Each channel's gain in dB, every 5 ms: the least-squares fit of the output to
+        the lined-up input over that frame. Frames where a channel is near silence are
+        left out (the result then holds the previous frame's value). */
+    std::vector<std::vector<double>> frameGainsDb (const Buffer& input, const Buffer& output, double sampleRate)
+    {
+        const auto frame = static_cast<std::size_t> (std::lround (0.005 * sampleRate));
+        const std::size_t frames = output[0].size() / frame;
+        std::vector<std::vector<double>> gains (input.size(), std::vector<double> (frames, 0.0));
+        for (std::size_t ch = 0; ch < input.size(); ++ch)
+        {
+            double last = 0.0;
+            for (std::size_t f = 0; f < frames; ++f)
+            {
+                double xy = 0.0, xx = 0.0;
+                for (std::size_t n = f * frame; n < (f + 1) * frame; ++n)
+                {
+                    xy += static_cast<double> (input[ch][n]) * output[ch][n];
+                    xx += static_cast<double> (input[ch][n]) * input[ch][n];
+                }
+                if (xx > 1.0e-6 * static_cast<double> (frame) && xy > 0.0)
+                    last = 20.0 * std::log10 (xy / xx);
+                gains[ch][f] = last;
+            }
+        }
+        return gains;
+    }
+
+    /** Centred moving average over `width` frames (shorter at the ends). */
+    std::vector<double> movingAverage (const std::vector<double>& x, std::size_t width)
+    {
+        std::vector<double> y (x.size());
+        const std::size_t half = width / 2;
+        for (std::size_t i = 0; i < x.size(); ++i)
+        {
+            const std::size_t from = i > half ? i - half : 0, to = std::min (x.size(), i + half + 1);
+            double sum = 0.0;
+            for (std::size_t k = from; k < to; ++k)
+                sum += x[k];
+            y[i] = sum / static_cast<double> (to - from);
+        }
+        return y;
+    }
+
+    /** The wide mix driven overDb into `s`: how far the image moves and how much each channel's gain moves fast. */
+    StereoFigures stereoFigures (const LimiterChain::Settings& s, const Buffer& dry, double overDb, double sampleRate)
+    {
+        auto reference = dry;
+        scale (reference, s.ceiling);
+        auto input = dry;
+        scale (input, s.ceiling * std::pow (10.0, overDb / 20.0));
+        const auto output = processAligned (s, input, sampleRate);
+
+        StereoFigures figures;
+        figures.withinCeiling = keel::test::samplePeak (output) <= static_cast<float> (s.ceiling);
+        figures.gained = keel::test::integratedLufs (output, sampleRate) - keel::test::integratedLufs (reference, sampleRate);
+
+        const auto gains = frameGainsDb (input, output, sampleRate);
+        const std::size_t slowWidth = 61; // 0.3 s of 5 ms frames
+        const auto slowLeft = movingAverage (gains[0], slowWidth), slowRight = movingAverage (gains[1], slowWidth);
+        const std::size_t from = 400; // skip the first 2 s
+        double wander = 0.0, right = 0.0, left = 0.0;
+        std::size_t count = 0;
+        for (std::size_t f = from; f + slowWidth < gains[0].size(); ++f, ++count)
+        {
+            wander += std::pow (slowLeft[f] - slowRight[f], 2.0);
+            right += std::pow (gains[1][f] - slowRight[f], 2.0);
+            left += std::pow (gains[0][f] - slowLeft[f], 2.0);
+        }
+        figures.wander = std::sqrt (wander / static_cast<double> (count));
+        figures.rightMovement = std::sqrt (right / static_cast<double> (count));
+        figures.leftMovement = std::sqrt (left / static_cast<double> (count));
+        return figures;
+    }
+
+    void steadyLinkSection()
+    {
+        out << "## Steady link\n\n"
+            << "Steady Link (new, 0 % by default, which is how Keel always played): below Stereo Link 100 %, each channel's fast "
+            << "stage limits its own peaks, and Steady Link shares only the slow part of the gain. Each channel keeps a 0.25 s "
+            << "average of its log gain, and every channel is turned down by Steady Link × how far its average sits above the "
+            << "lowest one. That can only lower a gain, so the ceiling holds (tested). Signal: the wide mix (`makeWideMix`: "
+            << "piano and voice centred, drums hard left, a held synth hard right 4 s on and 4 s off), 8 dB over, 44.1 kHz, "
+            << "20 s; style settings otherwise as named. Each channel's gain is fitted every 5 ms; *image wander* is the RMS "
+            << "difference between the channels' gains averaged over 0.3 s (the centred parts move off centre by this much); "
+            << "*fast movement* is the RMS of each channel's gain about its own 0.3 s average (the right channel has no drums, so "
+            << "its fast movement is the left channel's drums pulling it down).\n\n"
+            << "| Settings | Image wander | Fast movement, right (no drums) | Fast movement, left (drums) | Loudness gained | Within ceiling |\n"
+            << "|---|---|---|---|---|---|\n";
+        const double sampleRate = 44100.0;
+        const auto dry = keel::test::makeWideMix (static_cast<int> (sampleRate * 20), sampleRate);
+        struct Case { std::string name; LimiterChain::Settings settings; };
+        std::vector<Case> cases;
+        cases.push_back ({ "Clear (stereo link 100 %)", styleSettings ("Clear") });
+        cases.push_back ({ "Wide (stereo link 50 %)", styleSettings ("Wide") });
+        for (double steady : { 0.5, 1.0 })
+        {
+            auto s = styleSettings ("Wide");
+            s.steadyLink = steady;
+            cases.push_back ({ "Wide, steady link " + fixed (100.0 * steady, 0) + " %", s });
+        }
+        for (double steady : { 0.0, 1.0 })
+        {
+            auto s = styleSettings ("Wide");
+            s.stereoLink = 0.0;
+            s.steadyLink = steady;
+            cases.push_back ({ "Wide, stereo link 0 %, steady link " + fixed (100.0 * steady, 0) + " %", s });
+        }
+        for (const auto& c : cases)
+        {
+            const auto f = stereoFigures (c.settings, dry, 8.0, sampleRate);
+            out << "| " << c.name << " | " << fixed (f.wander, 2) << " dB | " << fixed (f.rightMovement, 2) << " dB | "
+                << fixed (f.leftMovement, 2) << " dB | " << fixed (f.gained, 2) << " LU | " << (f.withinCeiling ? "yes" : "**no**") << " |\n";
+            check (f.withinCeiling, "ceiling in steady link test, " + c.name);
+        }
+        out << "\n";
+    }
+
+    //==========================================================================
     void cpuSection (double seconds)
     {
         out << "## CPU\n\n"
@@ -1105,6 +1244,12 @@ namespace
             row (modeName (s), s);
         }
         row ("4× oversampling, true peak 8×, Rounded style (clipper takes most peaks)", styleSettings ("Rounded"));
+        row ("4× oversampling, true peak 8×, Wide style (stereo link 50 %)", styleSettings ("Wide"));
+        {
+            auto s = styleSettings ("Wide");
+            s.steadyLink = 1.0;
+            row ("4× oversampling, true peak 8×, Wide style, steady link 100 %", s);
+        }
         {
             auto s = styleSettings ("Clear");
             s.lookaheadSeconds = 0.0015;
@@ -1902,6 +2047,7 @@ int main (int argc, char** argv)
     dcFilterSection();
     lookaheadSection();
     keySection();
+    steadyLinkSection();
     aimSection();
     clipperSection();
     meterSection();
