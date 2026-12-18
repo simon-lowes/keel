@@ -50,6 +50,7 @@ namespace
     const juce::ParameterID keyInputId { ids::keyInput, 1 };
     const juce::ParameterID keyGainId { ids::keyGain, 1 };
     const juce::ParameterID keyLowEndId { ids::keyLowEnd, 1 };
+    const juce::ParameterID steadyLinkId { ids::steadyLink, 1 };
     const juce::ParameterID aimId { ids::aim, 1 };
     const juce::ParameterID aimTargetId { ids::aimTarget, 1 };
 
@@ -217,6 +218,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // instances keyed by the same sum hold alike. Off by default: earlier
     // sessions sound the same, bit for bit (they read the audio, as before).
     layout.add (std::make_unique<juce::AudioParameterBool> (keyLowEndId, "Key Low End", false));
+    // Steady link: 0% is off, so earlier sessions play exactly as before.
+    layout.add (std::make_unique<Float> (steadyLinkId, "Steady Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 0.0f,
+                                         Attributes().withLabel ("%")));
     return layout;
 }
 
@@ -263,6 +267,7 @@ KeelProcessor::KeelProcessor()
     keyInputParam = parameters.getRawParameterValue (keyInputId.getParamID());
     keyGainParam = parameters.getRawParameterValue (keyGainId.getParamID());
     keyLowEndParam = parameters.getRawParameterValue (keyLowEndId.getParamID());
+    steadyLinkParam = parameters.getRawParameterValue (steadyLinkId.getParamID());
     aimParam = parameters.getRawParameterValue (aimId.getParamID());
     aimTargetParam = parameters.getRawParameterValue (aimTargetId.getParamID());
     aim.setGainRange (inputLowestDb, inputHighestDb);
@@ -291,6 +296,7 @@ LimiterChain::Settings KeelProcessor::baseSettings() const noexcept
     settings.ride = rideParam->load() / 100.0;
     settings.stereoLink = stereoLinkParam->load() / 100.0;
     settings.lowBandLink = lowBandLinkParam->load() / 100.0;
+    settings.steadyLink = steadyLinkParam->load() / 100.0;
     settings.lowWeight = juce::Decibels::decibelsToGain (static_cast<double> (lowWeightParam->load()), -1000.0);
     settings.midWeight = juce::Decibels::decibelsToGain (static_cast<double> (midWeightParam->load()), -1000.0);
     settings.highWeight = juce::Decibels::decibelsToGain (static_cast<double> (highWeightParam->load()), -1000.0);

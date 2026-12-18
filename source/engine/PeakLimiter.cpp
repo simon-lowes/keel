@@ -105,6 +105,7 @@ void PeakLimiter::Chain::reset() noexcept
     box2.reset (1.0);
     logReleased = 0.0;
     depthAverage = 0.0;
+    logSteady = 0.0;
     gain = 1.0f;
 }
 
@@ -170,6 +171,7 @@ void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookahe
     bassFilter2.setCutoff (bassCutoffHz, sampleRate);
     envelopeDecay = std::exp (-1.0 / (envelopeSeconds * sampleRate));
     depthCoefficient = std::exp (-1.0 / (depthAverageSeconds * sampleRate));
+    steadyCoefficient = std::exp (-1.0 / (steadySeconds * sampleRate));
     // Anything slower than the longest hold can't be bridged anyway.
     maxBassPeriod = std::max<std::size_t> (maxHoldSamples, 1);
 
@@ -201,6 +203,7 @@ void PeakLimiter::reset() noexcept
     for (auto& chain : chains)
         chain.reset();
     allChains = false;
+    steadyRunning = false;
     linkedRun = 0;
     currentLink = 1.0;
     lastGain = 1.0f;
@@ -295,6 +298,13 @@ double PeakLimiter::bassShare() const noexcept
     return monoEnvelope > 0.0 ? std::clamp (bassEnvelope / monoEnvelope, 0.0, 1.0) : 0.0;
 }
 
+void PeakLimiter::updateSteady (Chain& chain, float gain) noexcept
+{
+    const double logGain = std::log (static_cast<double> (std::max (gain, 1.0e-9f)));
+    // Switched on just now: start from where the gain is, not from stale state.
+    chain.logSteady = steadyRunning ? steadyCoefficient * chain.logSteady + (1.0 - steadyCoefficient) * logGain : logGain;
+}
+
 float PeakLimiter::smooth (Chain& chain, float needed, std::size_t window, double releaseCoefficient, double adaptivity) noexcept
 {
     const double held = chain.minimum.push (needed, window);
@@ -339,6 +349,8 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
     const bool linked = stereoLink >= 1.0 || used < 2;
     const bool bassForLink = ! linked && lowBandLink > 0.0;
     const bool fine = settings.finePeaks;
+    const double steadyLink = std::clamp (settings.steadyLink, 0.0, 1.0);
+    const bool steady = steadyLink > 0.0;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -424,12 +436,36 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
                     gains[ch] = g;
                 lastGain = std::min (lastGain, g);
             }
+
+            // Steady link (see the class comment): share the slow part of the gain.
+            if (steady)
+            {
+                const int sharedChannels = std::min (used, 16);
+                double lowestSteady = 0.0;
+                for (int ch = 0; ch < sharedChannels; ++ch)
+                {
+                    auto& chain = chains[static_cast<std::size_t> (ch)];
+                    updateSteady (chain, gains[ch]);
+                    lowestSteady = ch == 0 ? chain.logSteady : std::min (lowestSteady, chain.logSteady);
+                }
+                for (int ch = 0; ch < sharedChannels; ++ch)
+                {
+                    const double drop = steadyLink * (lowestSteady - chains[static_cast<std::size_t> (ch)].logSteady); // <= 0
+                    // Never above what the channel's chain gave, whatever the rounding.
+                    gains[ch] = std::min (gains[ch], static_cast<float> (gains[ch] * std::exp (drop)));
+                    chains[static_cast<std::size_t> (ch)].gain = gains[ch]; // what getChannelGain() reports
+                    lastGain = std::min (lastGain, gains[ch]);
+                }
+            }
         }
         else
         {
             currentLink = 1.0;
             lastGain = smooth (chains[0], needed, window, fixedReleaseCoefficient, adaptivity);
+            if (steady)
+                updateSteady (chains[0], lastGain);
         }
+        steadyRunning = steady;
 
         for (int ch = 0; ch < used; ++ch)
         {

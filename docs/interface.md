@@ -168,6 +168,23 @@ linked-stems case the mismatch falls from 1.31 dB to 0.00 dB. The hold only
 widens the fast stage's minimum window, so the ceiling holds (tested). With
 no key, or off, it plays exactly as before.
 
+## Steady link (Advanced, Detection and Stereo; `source/engine/PeakLimiter.h`)
+
+0 % by default, so earlier sessions sound the same; not part of any style.
+Stereo link decides how far a peak in one channel turns the other down with
+it. Below 100 % each channel handles more of its own peaks, but a channel
+that stays louder for a while then also stays turned down on its own, and the
+centre leans away from it. **Steady Link** shares only that slow part: each
+channel keeps a 0.25 s average of its gain, and every channel is turned down
+by Steady Link × how far its average sits above the lowest one. A short peak
+barely moves the average, so it stays in its own channel; a sustained
+difference is shared. It only ever lowers a gain, so the ceiling holds
+(tested), and at Stereo Link 100 % it changes nothing (tested). On the
+report's wide mix with Wide's 50 % stereo link, 100 % Steady Link cuts the
+image wander from 1.56 to 0.39 dB while the drum-free channel moves no more
+than before (0.66 against 0.65 dB) and costs 0.27 LU of loudness. Measured in
+the report's "Steady link" section.
+
 ## Measurements
 
 `tools/measure` writes `docs/measurements/report.md`: ceiling overs in every

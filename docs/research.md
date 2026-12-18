@@ -87,6 +87,17 @@ Elephant's lasting lesson is that engineers want to shape a limiter's transient 
 
 The biggest open risks are empirical, not legal. The no-overshoot proof for box-after-min smoothing is unpublished. There is no public quantitative work on LF hold versus THD, and none on fast-plus-slow limiter architectures. The forums where current user opinion lives (Gearspace, Reddit) couldn't be sampled. The first engineering milestone should therefore be the measurement harness itself. It turns the unverified design claims into tests, and it produces the published figures that become the product's main differentiator.
 
+## Update, 2026-12-18: channel linking
+
+Two of the reference limiters split stereo linking in two (public manuals only):
+
+- **Pro-L 2**: Channel Linking has a Transients knob, for "the 'transient' stage that mainly operates on short peaks", where "it often works well to choose less than 100%", and a Release knob, "where it is best to start with 100%"; the aim is "to avoid changing the stereo image inadvertently" ([manual, p. 13](https://fabfilter.com/downloads/pdf/help/ffprol2-manual.pdf)). Its surround version extends both towards linking every channel (pp. 26–27).
+- **Ozone 9 Maximizer**: Stereo Independence has Transient and Sustain sliders, linked and at 0 % by default; both at 100 % can give "a narrow stereo image" ([manual](https://s3.amazonaws.com/izotopedownloads/docs/ozone9/en/maximizer/index.html)).
+
+Neither says how the split is made or what it does to the image in figures.
+Keel's Steady Link is its own design (a slow per-channel gain average,
+shared), measured in the report's "Steady link" section.
+
 ## Update, 2026-12-17: 2026's later releases
 
 None of these changes a scorecard figure; none publishes a true-peak, latency or

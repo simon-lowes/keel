@@ -50,6 +50,18 @@ namespace keel
     low-end hold uses), so the low end stays centred while the highs limit per
     channel.
 
+    Steady link (0 by default, which is how Keel played before): below link 1,
+    the link above shares a peak's gain between channels as it happens, so
+    lowering it lets a peak in one channel leave the other alone; but then a
+    channel that stays louder for a while also stays turned down on its own,
+    and the image leans away from it. Steady link shares that slow part only.
+    Each channel keeps a slow average of its log gain (s_c, a one-pole with
+    steadySeconds' time constant, so a short dip barely moves it) and its gain
+    is lowered by steadyLink * (min_k s_k - s_c), i.e. multiplied by
+    (S / s_c)^steadyLink with S the smallest average. S <= s_c, so the factor
+    is never above 1 and the gain never above what the channel's chain gave:
+    the ceiling argument above is untouched, for any steady link.
+
     At link 1 only the first chain runs and the rest are copied from it when the
     link drops (its state suits every channel then). Coming back to 1, all the
     chains keep running until their windows and boxes hold nothing from before,
@@ -85,7 +97,11 @@ public:
         double stereoLink = 1.0;       // 0..1: 1 one gain for all channels, 0 each its own
         double lowBandLink = 1.0;      // 0..1: how far bass pushes the link towards 1
         bool finePeaks = false;        // also catch the peak between samples (see the class comment)
+        double steadyLink = 0.0;       // 0..1: how far the channels' slow gain is shared (see the class comment)
     };
+
+    /** Time constant of the slow gain average steady link shares. */
+    static constexpr double steadySeconds = 0.25;
 
     /** The peak of a local maximum of |x| at b (neighbours a and c), read off
         the sinusoid through the three samples; parabolic when the curve is nearly
@@ -175,6 +191,7 @@ private:
         SlidingMinimum minimum;
         Box box1, box2;
         double logReleased = 0.0, depthAverage = 0.0;
+        double logSteady = 0.0; // slow average of log gain, for steady link
         float gain = 1.0f;
 
         void prepare (std::size_t maxWindow, std::size_t maxBoxLength);
@@ -187,6 +204,7 @@ private:
     void analyseBass (float linkedPeak, double mono) noexcept;
     std::size_t lowEndHold() const noexcept;
     double bassShare() const noexcept;
+    void updateSteady (Chain& chain, float gain) noexcept;
     float smooth (Chain& chain, float needed, std::size_t window, double releaseCoefficient, double adaptivity) noexcept;
 
     double sampleRate = 44100.0;
@@ -208,6 +226,10 @@ private:
 
     // Adaptive release, in the log domain (nepers).
     double depthCoefficient = 0.0;
+
+    // Steady link: one-pole coefficient of the slow log-gain average.
+    double steadyCoefficient = 0.0;
+    bool steadyRunning = false;
 
     // One chain per channel; only the first while fully linked.
     std::vector<Chain> chains;
