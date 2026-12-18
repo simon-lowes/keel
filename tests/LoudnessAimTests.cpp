@@ -149,3 +149,55 @@ TEST_CASE ("Aim brings a limited drum loop to the target", "[aim]")
     CHECK (run.finalGainDb > 6.0); // real limiting: well past the 1.7 dB a linear chain would need
     CHECK (20.0 * std::log10 (run.samplePeak) <= -1.0);
 }
+
+TEST_CASE ("Aim played once through a song that gets louder lands on the target", "[aim]")
+{
+    // A quiet intro and verse, then a loud chorus, played once from Input 0 dB. Aim
+    // climbs on the quiet part; the chorus must bring it back down, since what it
+    // learned is per drive level, not per section. A bounce at the Input it leaves
+    // must read within 0.3 LU of the target (the window-based Aim it replaced read 1.2 LU loud here).
+    constexpr double rate = 44100.0;
+    keel::LimiterChain::Settings s;
+    s.ceiling = std::pow (10.0, -1.0 / 20.0);
+    s.oversampling = 4;
+    s.truePeak = true;
+    s.lowEndHold = 1.0;
+
+    keel::test::Buffer song (2);
+    auto add = [&song] (const keel::test::Buffer& part, double gain)
+    {
+        for (std::size_t ch = 0; ch < 2; ++ch)
+            for (float v : part[ch])
+                song[ch].push_back (static_cast<float> (gain * v));
+    };
+    add (keel::test::makeSustained (2, static_cast<int> (8.0 * rate), rate), 0.25);
+    add (keel::test::makeMix (2, static_cast<int> (16.0 * rate), rate, 3), 0.3);
+    add (keel::test::makeDrumLoop (2, static_cast<int> (24.0 * rate), rate, 4), 0.9);
+    for (auto& channel : song)
+        for (auto& v : channel)
+            v *= static_cast<float> (s.ceiling);
+    const double seconds = static_cast<double> (song[0].size()) / rate;
+
+    const auto run = keel::test::runAim (song, seconds, -11.0, s, rate);
+    const double bounce = keel::test::fixedGainLoudness (song, 2.0 * seconds, run.finalGainDb, s, rate);
+    INFO ("Input " << run.finalGainDb << " dB, bounce " << bounce << " LUFS");
+    CHECK_THAT (bounce, WithinAbs (-11.0, 0.3));
+    CHECK (20.0 * std::log10 (run.samplePeak) <= -1.0);
+}
+
+TEST_CASE ("Aim keeps what it learned when Input is moved from outside", "[aim]")
+{
+    // A model chain that limits above -14 LUFS of drive. After converging, the gain
+    // in effect jumps (the user moved Input) and comes back: the next solve answers
+    // as before, since the drive curve doesn't depend on the gain.
+    auto lift = [] (double g) { const double d = -20.0 + g; return (d > -14.0 ? -14.0 + 0.4 * (d + 14.0) : d) + 20.0; };
+    auto aim = makeAim (-12.0);
+    double gain = drive (aim, lift, 400);
+    const double settledGain = gain;
+    CHECK (aim.isSettled());
+    CHECK_THAT (-20.0 + lift (gain), WithinAbs (-12.0, keel::LoudnessAim::deadbandLu + 0.01));
+    for (int h = 0; h < 3; ++h)
+        aim.hop (-20.0, -20.0 + lift (2.0), -20.0, 2.0);
+    gain = drive (aim, lift, 100, -20.0, settledGain);
+    CHECK_THAT (gain, WithinAbs (settledGain, 0.011));
+}
