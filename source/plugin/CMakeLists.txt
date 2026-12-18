@@ -3,6 +3,16 @@ if(APPLE)
     list(APPEND KEEL_FORMATS AU)
 endif()
 
+# CI numbers each run (GITHUB_RUN_NUMBER) so beta drops of the same version can be
+# told apart; a local build has no number.
+set(KEEL_BUILD_NUMBER "$ENV{GITHUB_RUN_NUMBER}" CACHE STRING "Build number (CI run), empty for a local build")
+if(NOT KEEL_BUILD_NUMBER MATCHES "^[0-9]*$")
+    message(FATAL_ERROR "KEEL_BUILD_NUMBER must be a whole number, not ${KEEL_BUILD_NUMBER}")
+endif()
+if(KEEL_BUILD_NUMBER)
+    set(keelBundleVersion BUILD_VERSION "${KEEL_BUILD_NUMBER}")
+endif()
+
 juce_add_plugin(Keel
     PRODUCT_NAME "Keel"
     COMPANY_NAME "Keel"
@@ -14,8 +24,13 @@ juce_add_plugin(Keel
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
+    # macOS gives the standalone app no audio input without a reason string;
+    # plug-ins use their host's permission.
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Keel processes your audio input through the limiter when run as a standalone app."
     VST3_CATEGORIES Fx Dynamics Mastering
     AU_MAIN_TYPE kAudioUnitType_Effect
+    ${keelBundleVersion}
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
 target_sources(Keel PRIVATE

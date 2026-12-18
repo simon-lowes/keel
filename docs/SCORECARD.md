@@ -106,8 +106,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
    never hears the loudest chorus at the drive the ideal Input gives it, so it
    extrapolates the limiter's change from the top 6 dB of drives it did hear.
    Within target; a smaller gap than the other candidates' only if Simon wants
-   single-pass accuracy tighter than 0.3 LU. Draft PR #30 (lift per *input*
-   level within a window) is superseded by the drive model and can be closed.
+   single-pass accuracy tighter than 0.3 LU.
 4. Rounded's sustained-tone cost is now covered by ViSQOL and it doesn't show
    (4.69 against Clear's 4.61 on held piano and voice-like tones); THD+N on a
    steady 1 kHz sine still does (−17.8 dB at 6 dB over). A listening test, or a

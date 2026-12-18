@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The macOS installer's layout (see build-pkg.sh): five components, all chosen by default. -->
+<installer-gui-script minSpecVersion="2">
+    <title>Keel @VERSION@ beta</title>
+    <welcome file="welcome.txt" mime-type="text/plain"/>
+    <!-- the components' notices, which their licences ask to ship with the binaries -->
+    <license file="third-party-licences.txt" mime-type="text/plain"/>
+    <conclusion file="conclusion.txt" mime-type="text/plain"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="au"/>
+        <line choice="vst3"/>
+        <line choice="clap"/>
+        <line choice="app"/>
+        <line choice="docs"/>
+    </choices-outline>
+    <choice id="au" title="Audio Unit" description="For Logic Pro, GarageBand and other Audio Unit hosts. Installs in /Library/Audio/Plug-Ins/Components.">
+        <pkg-ref id="com.keel.keel.au"/>
+    </choice>
+    <choice id="vst3" title="VST3" description="For Cubase, Studio One, Ableton Live, Reaper and most other hosts. Installs in /Library/Audio/Plug-Ins/VST3.">
+        <pkg-ref id="com.keel.keel.vst3"/>
+    </choice>
+    <choice id="clap" title="CLAP" description="For Bitwig Studio, Reaper and other CLAP hosts. Installs in /Library/Audio/Plug-Ins/CLAP.">
+        <pkg-ref id="com.keel.keel.clap"/>
+    </choice>
+    <choice id="app" title="Standalone app" description="Keel on its own, without a host. Installs in /Applications.">
+        <pkg-ref id="com.keel.keel.app"/>
+    </choice>
+    <choice id="docs" title="Licences" description="Third-party notices and licences. Installs in /Library/Application Support/Keel.">
+        <pkg-ref id="com.keel.keel.docs"/>
+    </choice>
+    <pkg-ref id="com.keel.keel.au" version="@VERSION@">au.pkg</pkg-ref>
+    <pkg-ref id="com.keel.keel.vst3" version="@VERSION@">vst3.pkg</pkg-ref>
+    <pkg-ref id="com.keel.keel.clap" version="@VERSION@">clap.pkg</pkg-ref>
+    <pkg-ref id="com.keel.keel.app" version="@VERSION@">app.pkg</pkg-ref>
+    <pkg-ref id="com.keel.keel.docs" version="@VERSION@">docs.pkg</pkg-ref>
+</installer-gui-script>
