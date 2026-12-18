@@ -105,6 +105,10 @@ public:
         // more on its own, with bass pulling the link back up (lowBandLink).
         double stereoLink = 1.0;
         double lowBandLink = 1.0;
+        // Fast stage, below stereo link 1: how far the channels share the slow
+        // part of their gain (sustained reduction), leaving each peak to its own
+        // channel. 0 (the default): not at all, as before. See PeakLimiter.
+        double steadyLink = 0.0;
 
         // Slow stage detection: region weights (0..4, 1 neutral) and how much
         // the side signal counts (0..1). See SlowStage.

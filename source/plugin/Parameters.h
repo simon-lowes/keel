@@ -67,6 +67,10 @@ namespace keel::ids
     // Key Low End: with a key, the low-end hold and low-band link time themselves
     // from the key's bass (LimiterChain). Off by default; not part of any style.
     inline constexpr const char* keyLowEnd = "keyLowEnd";
+    // Steady link: below Stereo Link 100%, how far the channels share the slow
+    // part of their gain (sustained reduction), leaving each peak to its own
+    // channel. 0% (the default) is how Keel played before. In no style.
+    inline constexpr const char* steadyLink = "steadyLink";
 
     // Aim: moves Input until the master's integrated loudness reaches Aim Target
     // (LoudnessAim). Off by default; it only ever moves the Input control.

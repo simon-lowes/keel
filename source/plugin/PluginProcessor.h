@@ -151,6 +151,7 @@ private:
     std::atomic<float>* lookaheadParam = nullptr;
     std::atomic<float>* keyInputParam = nullptr;
     std::atomic<float>* keyLowEndParam = nullptr;
+    std::atomic<float>* steadyLinkParam = nullptr;
     std::atomic<float>* keyGainParam = nullptr;
     std::atomic<float>* aimParam = nullptr;
     std::atomic<float>* aimTargetParam = nullptr;

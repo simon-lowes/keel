@@ -140,6 +140,7 @@ void LimiterChain::applySettings (bool structural) noexcept
     peakSettings.releaseAdaptivity = settings.releaseAdaptivity;
     peakSettings.stereoLink = settings.stereoLink;
     peakSettings.lowBandLink = settings.lowBandLink;
+    peakSettings.steadyLink = settings.steadyLink;
     peakSettings.finePeaks = settings.finePeaks;
     peak->setSettings (peakSettings);
 
