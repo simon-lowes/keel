@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 namespace keel
 {
 
@@ -11,20 +13,27 @@ namespace keel
 
         needed = target - input integrated.
 
-    What the chain adds at the current gain is measured, not modelled: over a
-    window of 100 ms hops it is the ratio of the master's power to the input's
-    (both BS.1770 momentary loudness, so the K-weighting and the integrated
-    meter's arithmetic agree),
+    What the chain adds at the current gain is measured, not modelled, and
+    measured per input level: every 100 ms hop is sorted by the input's
+    momentary loudness (before the gain) into 0.5 LU bins. Over a window of
+    hops at the current gain each bin gets the ratio of the master's power to
+    the input's (both BS.1770 momentary loudness, so the K-weighting and the
+    integrated meter's arithmetic agree). Aim also keeps, for every hop since
+    it was reset, how many fell in each bin and their summed input power. The
+    master the current gain would give over that whole history is then each
+    bin's input power times its ratio (a bin the window didn't reach takes the
+    nearest bin's), gated as BS.1770 gates integrated loudness (-70 LUFS, then
+    10 LU under the ungated level), and the lift is that against the history's
+    own gated input loudness:
 
-        lift = 10 log10 (sum of output power / sum of input power),
+        lift = master integrated (predicted) - input integrated (history).
 
-    with the hops below the absolute gate (-70 LUFS) or more than 20 LU under
-    the input's integrated loudness left out, so silence and near-silence
-    never count. That is looser than the meter's own 10 LU relative gate on
-    purpose: a quiet verse 10 LU under a loud chorus still counts (a tighter
-    gate measured the chorus alone and aimed 0.8 LU loud on such a song). The
-    power sum is what integrated loudness averages, so a lift measured this
-    way adds to the input's integrated loudness directly.
+    A limiter lifts loud passages less than quiet ones, and how much less
+    depends mostly on level. So a window that holds only part of a song (a
+    chorus without its verse, a 64 s window on a 72 s song) no longer stands in
+    for the whole of it: each level counts as often as the song has played it.
+    (One power ratio over the window, as Aim first measured, aimed 0.27 LU loud
+    on the report's verse-and-chorus song; per level it is 0.19 LU.)
 
     Limiting makes the lift grow more slowly than the gain (the slope is between
     0 and 1). Each step moves the gain by error / slope, with the slope taken
@@ -42,7 +51,8 @@ namespace keel
     loudness does.
 
     If the gain is changed from outside (the user moved Input), the window
-    starts again from the new gain. Real-time safe: no allocation, plain
+    starts again from the new gain; the history is kept, since the input is
+    metered before the gain. Real-time safe: no allocation, plain
     arithmetic per hop.
 */
 class LoudnessAim
@@ -88,8 +98,12 @@ public:
     /** True once a full window has been measured. */
     bool hasMeasured() const noexcept { return measured; }
 
+    static constexpr double binLu = 0.5;
+    static constexpr int bins = 160; // -70 to +10 LUFS of input momentary loudness
+
 private:
     void startWindow() noexcept;
+    double predictLift() const noexcept; // dB; NaN until both histories hold audible hops
 
     double target = -14.0, lowest = 0.0, highest = 24.0;
     double requested = 0.0;
@@ -97,7 +111,8 @@ private:
 
     int hopsToSkip = 0, hopsCounted = 0, windowLength = windowHops;
     bool everSettled = false;
-    double inputPower = 0.0, outputPower = 0.0;
+    std::array<double, bins> historyHops {}, historyPower {}; // since reset
+    std::array<double, bins> windowIn {}, windowOut {};       // this window, at the current gain
 
     bool havePrevious = false;
     double previousGain = 0.0, previousLift = 0.0;

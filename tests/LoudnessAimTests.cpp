@@ -149,3 +149,47 @@ TEST_CASE ("Aim brings a limited drum loop to the target", "[aim]")
     CHECK (run.finalGainDb > 6.0); // real limiting: well past the 1.7 dB a linear chain would need
     CHECK (20.0 * std::log10 (run.samplePeak) <= -1.0);
 }
+
+TEST_CASE ("Aim counts every level the song has played and not only the window's", "[aim]")
+{
+    // A model song, looped: 50 s of a quiet verse at -30 LUFS, then 22 s of a loud
+    // chorus at -16 LUFS. The model chain lifts the verse by the gain and caps the
+    // chorus at -9 LUFS, as a limiter would. Aim's windows (2, 16, 32, then 64 s)
+    // never line up with the 72 s loop, so a window always holds a different share of
+    // verse and chorus than the song does. Once the song has played through, the gain
+    // must only move towards the ideal and land where the master's integrated loudness
+    // over whole passes is the target.
+    constexpr double target = -12.0;
+    auto momentaryIn = [] (int hop) { return (hop % 720) < 500 ? -30.0 : -16.0; };
+    auto momentaryOut = [] (double in, double gain) { return in < -20.0 ? in + gain : std::min (in + gain, -9.0); };
+
+    // The integrated loudness of one pass at a fixed gain (both sections pass both gates here).
+    auto integrated = [&] (double gain)
+    {
+        const double verse = std::pow (10.0, momentaryOut (-30.0, gain) / 10.0);
+        const double chorus = std::pow (10.0, momentaryOut (-16.0, gain) / 10.0);
+        return 10.0 * std::log10 ((500.0 * verse + 220.0 * chorus) / 720.0);
+    };
+    double low = 0.0, high = 24.0;
+    while (high - low > 1.0e-6)
+        (integrated (0.5 * (low + high)) < target ? low : high) = 0.5 * (low + high);
+    const double ideal = 0.5 * (low + high);
+
+    // The input's integrated loudness as the meter would report it so far.
+    auto aim = makeAim (target);
+    double gain = 0.0, verseHops = 0.0, chorusHops = 0.0, distance = 24.0;
+    for (int h = 0; h < 720 * 8; ++h)
+    {
+        const double in = momentaryIn (h);
+        (in < -20.0 ? verseHops : chorusHops) += 1.0;
+        const double inputIntegrated = 10.0 * std::log10 ((verseHops * 1.0e-3 + chorusHops * std::pow (10.0, -1.6)) / (verseHops + chorusHops));
+        gain = aim.hop (in, momentaryOut (in, gain), inputIntegrated, gain);
+        if (h >= 720)
+        {
+            CHECK (std::abs (gain - ideal) <= distance + 1.0e-9);
+            distance = std::abs (gain - ideal);
+        }
+    }
+    INFO ("ideal " << ideal << " dB, found " << gain << " dB");
+    CHECK (std::abs (integrated (gain) - target) <= keel::LoudnessAim::deadbandLu + 0.02);
+}
