@@ -1148,3 +1148,24 @@ TEST_CASE ("Aim: off leaves Input alone; on, it moves Input until the master rea
     CHECK (on.aimState.load() == keel::KeelProcessor::AimState::settled);
     CHECK_THAT (on.meters.shortTerm.load(), WithinAbs (-14.0, 0.15));
 }
+
+TEST_CASE ("Every parameter's text conversion round-trips consistently", "[plugin][state]")
+{
+    keel::KeelProcessor processor;
+    for (auto* param : processor.getParameters())
+    {
+        INFO ("parameter: " << param->getName (64).toStdString());
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float v0 = static_cast<float> (i) / 200.0f;
+            const auto text1 = param->getText (v0, 256);
+            const float v1 = param->getValueForText (text1);
+            const auto text2 = param->getText (v1, 256);
+            CHECK (text2 == text1);
+        }
+        const float edge = 0.6462814335427688f;
+        const auto text1 = param->getText (edge, 256);
+        const float v1 = param->getValueForText (text1);
+        CHECK (param->getText (v1, 256) == text1);
+    }
+}
