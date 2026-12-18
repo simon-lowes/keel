@@ -1758,7 +1758,8 @@ namespace
             << "(`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain "
             << "must add; what it adds at the current gain is measured as a power ratio of momentary loudness over a window, "
             << "2 s at first, then 16 s once on target and doubling (up to 64 s), so sections don't make it chase. Each run below loops "
-            << "the song from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); "
+            << "the song (six passes for the sectioned songs) "
+            << "from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); "
             << "the master's integrated loudness is measured over the second half of the run. The ideal Input is found "
             << "separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.\n\n"
             << "| Song | Target (LUFS) | Run (s) | On target after (s) | Input found (dB) | Ideal Input (dB) | Master, second half (LUFS) | Error (LU) | Max sample peak (dB) |\n"
@@ -1787,6 +1788,34 @@ namespace
             }
         }
 
+        // A song with sections that a short window would chase: a quiet sustained intro fading in, a verse, a loud
+        // chorus, a breakdown of held tones (no drums), a last chorus with the full mix, and an outro fading out (72 s).
+        keel::test::Buffer arranged (2);
+        {
+            const auto seconds = [sampleRate] (double t) { return static_cast<int> (sampleRate * t); };
+            auto add = [&arranged, sampleRate] (const keel::test::Buffer& part, double gain, double fadeIn, double fadeOut)
+            {
+                const auto n = part[0].size();
+                for (std::size_t ch = 0; ch < 2; ++ch)
+                    for (std::size_t i = 0; i < n; ++i)
+                    {
+                        double g = gain;
+                        if (fadeIn > 0.0)
+                            g *= std::min (1.0, static_cast<double> (i) / (fadeIn * sampleRate));
+                        if (fadeOut > 0.0)
+                            g *= std::min (1.0, static_cast<double> (n - i) / (fadeOut * sampleRate));
+                        arranged[ch].push_back (static_cast<float> (g * part[ch][i]));
+                    }
+            };
+            add (keel::test::makeSustained (2, seconds (8.0), sampleRate), 0.25, 2.0, 0.0);  // intro
+            add (keel::test::makeMix (2, seconds (16.0), sampleRate, 3), 0.3, 0.0, 0.0);      // verse
+            add (keel::test::makeDrumLoop (2, seconds (16.0), sampleRate, 4), 0.9, 0.0, 0.0); // chorus
+            add (keel::test::makeSustained (2, seconds (8.0), sampleRate), 0.2, 0.0, 0.0);   // breakdown
+            add (keel::test::makeMix (2, seconds (16.0), sampleRate, 5), 0.9, 0.0, 0.0);      // last chorus
+            add (keel::test::makeSustained (2, seconds (8.0), sampleRate), 0.25, 0.0, 6.0);  // outro
+            scale (arranged, s.ceiling);
+        }
+
         struct Case
         {
             const char* name;
@@ -1796,6 +1825,9 @@ namespace
         const Case cases[] = { { "Drum loop", &drums, -14.0, 40.0 }, { "Drum loop", &drums, -11.0, 40.0 }, { "Drum loop", &drums, -9.0, 40.0 },
                                { "Mix", &mix, -11.0, 40.0 }, { "Mix", &mix, -9.0, 40.0 },
                                { "Verse and chorus (32 s)", &sections, -14.0, 192.0 }, { "Verse and chorus (32 s)", &sections, -11.0, 192.0 },
+                               { "Intro, breakdown, outro (72 s)", &arranged, -14.0, 432.0 },
+                               { "Intro, breakdown, outro (72 s)", &arranged, -11.0, 432.0 },
+                               { "Intro, breakdown, outro (72 s)", &arranged, -9.0, 432.0 },
                                { "Mix (already louder)", &mix, -16.0, 30.0 }, { "Mix (out of reach)", &mix, -6.0, 60.0 } };
 
         double worst = 0.0;
