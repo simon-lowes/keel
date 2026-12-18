@@ -54,7 +54,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build libasound2-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev \
-            libfreetype-dev libfontconfig1-dev libgtk-3-dev ladspa-sdk xvfb
+            libfreetype-dev libfontconfig1-dev libgtk-3-dev ladspa-sdk xvfb pandoc
+
+      - name: Check user guide page is up to date
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash tools/user_guide_html.sh
+          git diff --exit-code packaging/user-guide.html || { echo "Run tools/user_guide_html.sh and commit the result"; exit 1; }
 
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'
@@ -267,7 +274,9 @@ jobs:
             [ "$MINOS" = "11.0" ] || { echo "$b needs macOS $MINOS, not 11.0"; exit 1; }
             codesign --verify --verbose "$b"
           done
-          [ -f "/Library/Application Support/Keel/Third-party licences.txt" ] || { echo "not installed: Third-party licences.txt"; exit 1; }
+          for f in "User guide.html" "Third-party licences.txt"; do
+            [ -f "/Library/Application Support/Keel/$f" ] || { echo "not installed: $f"; exit 1; }
+          done
           # Installing over an older build replaces each bundle instead of merging into it.
           sudo touch /Library/Audio/Plug-Ins/VST3/Keel.vst3/Contents/stray.txt
           sudo installer -pkg Keel-*-macOS.pkg -target /
@@ -284,12 +293,13 @@ jobs:
           NAME="Keel-$VERSION-build-$GITHUB_RUN_NUMBER-macOS"
           mkdir dmg
           cp "$NAME.pkg" dmg/
+          cp packaging/user-guide.html "dmg/User guide.html"
           cp packaging/third-party-licences.txt "dmg/Third-party licences.txt"
           hdiutil create -volname "Keel $VERSION build $GITHUB_RUN_NUMBER" -srcfolder dmg -fs HFS+ -format UDZO -ov "$NAME.dmg"
           hdiutil verify "$NAME.dmg"
           hdiutil attach -nobrowse -mountpoint dmg-check "$NAME.dmg"
           ls -la dmg-check
-          [ -f "dmg-check/$NAME.pkg" ] && [ -f "dmg-check/Third-party licences.txt" ] || { echo "disk image is missing a file"; exit 1; }
+          [ -f "dmg-check/$NAME.pkg" ] && [ -f "dmg-check/User guide.html" ] && [ -f "dmg-check/Third-party licences.txt" ] || { echo "disk image is missing a file"; exit 1; }
           hdiutil detach dmg-check
 
       - name: Upload disk image (macOS)
@@ -358,7 +368,9 @@ jobs:
             if ($runtime.Count -ne 0) { Write-Error ("{0} needs {1}" -f $e[0], ($runtime.Trim() -join ', ')); exit 1 }
           }
 
-          if (-not (Test-Path "${env:ProgramFiles}\Keel\Third-party licences.txt")) { Write-Error "not installed: Third-party licences.txt"; exit 1 }
+          foreach ($f in @('User guide.html', 'Third-party licences.txt')) {
+            if (-not (Test-Path "${env:ProgramFiles}\Keel\$f")) { Write-Error "not installed: $f"; exit 1 }
+          }
 
           # A reinstall replaces the bundle instead of merging into it, and takes away formats left unticked.
           $stray = "$cf64\VST3\Keel.vst3\Contents\x86_64-win\stray.txt"

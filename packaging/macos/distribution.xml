@@ -27,7 +27,7 @@
     <choice id="app" title="Standalone app" description="Keel on its own, without a host. Installs in /Applications.">
         <pkg-ref id="com.keel.keel.app"/>
     </choice>
-    <choice id="docs" title="Licences" description="Third-party notices and licences. Installs in /Library/Application Support/Keel.">
+    <choice id="docs" title="User guide" description="The user guide and third-party licences. Installs in /Library/Application Support/Keel.">
         <pkg-ref id="com.keel.keel.docs"/>
     </choice>
     <pkg-ref id="com.keel.keel.au" version="@VERSION@">au.pkg</pkg-ref>

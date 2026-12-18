@@ -68,11 +68,14 @@ Source: "{#Source}\Keel.vst3\*"; DestDir: "{commoncf64}\VST3\Keel.vst3"; Compone
 Source: "{#Source}\Keel.clap"; DestDir: "{commoncf64}\CLAP"; Components: clap; Flags: ignoreversion
 Source: "{#Source}\Keel.exe"; DestDir: "{app}"; Components: app; Flags: ignoreversion
 Source: "..\third-party-licences.txt"; DestDir: "{app}"; DestName: "Third-party licences.txt"; Flags: ignoreversion
+Source: "..\user-guide.html"; DestDir: "{app}"; DestName: "User guide.html"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Keel"; Filename: "{app}\Keel.exe"; Components: app
+Name: "{group}\Keel user guide"; Filename: "{app}\User guide.html"
 Name: "{group}\Third-party licences"; Filename: "{app}\Third-party licences.txt"
 Name: "{group}\Uninstall Keel"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "{app}\Keel.exe"; Description: "Open Keel now"; Flags: nowait postinstall skipifsilent; Components: app
+Filename: "{app}\User guide.html"; Description: "Read the user guide"; Flags: shellexec nowait postinstall skipifsilent unchecked

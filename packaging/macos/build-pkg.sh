@@ -43,8 +43,9 @@ component au Keel.component /Library/Audio/Plug-Ins/Components
 component clap Keel.clap /Library/Audio/Plug-Ins/CLAP
 component app Keel.app /Applications
 
-# Third-party licences, where the conclusion page says they are.
+# The user guide and third-party licences, where the conclusion page says they are.
 mkdir -p "$WORK/docs/Keel"
+cp "$HERE/../user-guide.html" "$WORK/docs/Keel/User guide.html"
 cp "$HERE/../third-party-licences.txt" "$WORK/docs/Keel/Third-party licences.txt"
 SRC="$WORK/docs"
 component docs Keel "/Library/Application Support"
