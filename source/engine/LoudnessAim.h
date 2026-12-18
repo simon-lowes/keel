@@ -18,7 +18,12 @@ namespace keel
     momentary loudness (before the gain) into 0.5 LU bins. Over a window of
     hops at the current gain each bin gets the ratio of the master's power to
     the input's (both BS.1770 momentary loudness, so the K-weighting and the
-    integrated meter's arithmetic agree). Aim also keeps, for every hop since
+    integrated meter's arithmetic agree), drawn towards the whole window's
+    ratio by how few hops it holds: a bin of n hops weighs its own ratio n
+    against the window's priorHops. A 2 s window meets most levels of a busy
+    loop once or twice, and one hop's ratio also carries what the hops before
+    it did to the limiter's gain; taken alone, those ratios left a deeply
+    limited drum loop 0.19 LU short. Aim also keeps, for every hop since
     it was reset, how many fell in each bin and their summed input power. The
     master the current gain would give over that whole history is then each
     bin's input power times its ratio (a bin the window didn't reach takes the
@@ -99,6 +104,9 @@ public:
     bool hasMeasured() const noexcept { return measured; }
 
     static constexpr double binLu = 0.5;
+    /** A bin's own ratio counts as this many hops' worth against the window's overall
+        ratio: ratio = (n * own + priorHops * overall) / (n + priorHops). */
+    static constexpr double priorHops = 8.0;
     static constexpr int bins = 160; // -70 to +10 LUFS of input momentary loudness
 
 private:
@@ -112,7 +120,7 @@ private:
     int hopsToSkip = 0, hopsCounted = 0, windowLength = windowHops;
     bool everSettled = false;
     std::array<double, bins> historyHops {}, historyPower {}; // since reset
-    std::array<double, bins> windowIn {}, windowOut {};       // this window, at the current gain
+    std::array<double, bins> windowIn {}, windowOut {}, windowCount {}; // this window, at the current gain
 
     bool havePrevious = false;
     double previousGain = 0.0, previousLift = 0.0;

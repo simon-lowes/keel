@@ -65,17 +65,33 @@ void LoudnessAim::startWindow() noexcept
     hopsCounted = 0;
     windowIn.fill (0.0);
     windowOut.fill (0.0);
+    windowCount.fill (0.0);
 }
 
 double LoudnessAim::predictLift() const noexcept
 {
-    // Each bin's ratio at the current gain: its own from this window, or the nearest bin's.
+    // Each bin's ratio at the current gain: its own from this window, drawn towards the window's
+    // overall ratio by how few hops it holds, or the nearest such bin's where the window didn't reach.
+    double sumIn = 0.0, sumOut = 0.0;
+    for (int b = 0; b < bins; ++b)
+    {
+        sumIn += windowIn[static_cast<std::size_t> (b)];
+        sumOut += windowOut[static_cast<std::size_t> (b)];
+    }
+    const double overall = sumIn > 0.0 ? sumOut / sumIn : 0.0;
+    constexpr double k = priorHops;
+    auto own = [&] (int b)
+    {
+        const auto i = static_cast<std::size_t> (b);
+        const double n = windowCount[i];
+        return (n * (windowOut[i] / windowIn[i]) + k * overall) / (n + k);
+    };
     std::array<double, bins> ratio {};
     double last = -1.0;
     for (int b = 0; b < bins; ++b) // nearest below (or at)
     {
         if (windowIn[static_cast<std::size_t> (b)] > 0.0)
-            last = windowOut[static_cast<std::size_t> (b)] / windowIn[static_cast<std::size_t> (b)];
+            last = own (b);
         ratio[static_cast<std::size_t> (b)] = last;
     }
     int lastBin = -1;
@@ -92,7 +108,7 @@ double LoudnessAim::predictLift() const noexcept
         if (windowIn[static_cast<std::size_t> (b)] > 0.0)
         {
             lastBin = b;
-            last = windowOut[static_cast<std::size_t> (b)] / windowIn[static_cast<std::size_t> (b)];
+            last = own (b);
         }
         if (lastBin >= 0 && lastBin - b < distanceBelow[static_cast<std::size_t> (b)])
             ratio[static_cast<std::size_t> (b)] = last;
@@ -145,6 +161,7 @@ double LoudnessAim::hop (double inputMomentary, double outputMomentary, double i
 
     windowIn[static_cast<std::size_t> (bin)] += power (inputMomentary);
     windowOut[static_cast<std::size_t> (bin)] += std::isfinite (outputMomentary) ? power (std::max (outputMomentary, absoluteGate - 30.0)) : 0.0;
+    windowCount[static_cast<std::size_t> (bin)] += 1.0;
     if (++hopsCounted < windowLength)
         return requested;
 

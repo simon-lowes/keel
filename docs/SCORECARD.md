@@ -102,14 +102,15 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 3. Aim on sectioned songs: the 72 s intro/breakdown/outro song (added
    2026-12-18) reads 0.28 LU, at the edge of the 0.3 LU target, because Aim's
    lift is one power ratio over a window that holds only part of the song.
-   Measuring the lift per input level and applying it to every level the song
-   has played (draft PR `claude/aim-level-bins`) brings it to 0.26 LU and the
-   verse-and-chorus song from 0.27 / 0.19 to 0.19 / 0.02 LU, but the steady
-   drum loop at −9 LUFS goes −0.11 → −0.19 LU and its Input 0.28 → 0.58 dB from
-   the ideal (it settles 2.5 s sooner, a little short), so by the merge rule it
-   waits for Simon. A shorter window after a large error made it hunt by
-   several dB and was dropped. A case that plays a 3–4 minute song once, start
-   to finish, would show what a single pass gives.
+   Draft PR `claude/aim-level-bins` measures the lift per input level, each
+   level's ratio drawn towards the window's own by how few hops it holds, and
+   applies it to every level the song has played: every Aim error in the
+   report improves or holds at row level (steady ≤ 0.11 → ≤ 0.06 LU, verse and
+   chorus 0.19–0.27 → 0.06–0.19, new song 0.02–0.28 → 0.01–0.24), but on the
+   new song at −14 LUFS Input lands 0.34 dB above the ideal (main 0.17), past
+   the row's "within 0.3 dB". Simon decides whether LU error or Input distance
+   governs. A case that plays a 3–4 minute song once, start to finish, would
+   show what a single pass gives.
 4. Rounded's sustained-tone cost is now covered by ViSQOL and it doesn't show
    (4.69 against Clear's 4.61 on held piano and voice-like tones); THD+N on a
    steady 1 kHz sine still does (−17.8 dB at 6 dB over). A listening test, or a
@@ -121,7 +122,7 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
 
 | Date | Change | Before → after |
 |---|---|---|
-| 2026-12-18 (draft, not merged) | Aim measures its lift per input level: `LoudnessAim` sorts each 100 ms hop into 0.5 LU bins of input momentary loudness, keeps each bin's hops and input power since reset, gives each bin the window's master/input ratio (or the nearest bin's) and gates the predicted master and the history's input as BS.1770 does; window schedule, step and slope rules unchanged; fixed arrays, no allocation (tested) | worst error 0.28 → 0.26 LU; new song 0.28 / 0.19 / 0.02 → 0.26 / 0.17 / 0.06 LU; verse and chorus 0.27 / 0.19 → 0.19 / 0.02; drum loop −14 0.05 → −0.01, −11 −0.07 → −0.10, **−9 −0.11 → −0.19 LU (Input 0.28 → 0.58 dB from the ideal)**; mix within 0.03; every other report figure byte-identical; 151/151 engine tests (1 new). Held back by the merge rule for the drum loop at −9 |
+| 2026-12-18 (draft, not merged) | Aim measures its lift per input level: `LoudnessAim` sorts each 100 ms hop into 0.5 LU bins of input momentary loudness, keeps each bin's hops and input power since reset, gives each bin the window's master/input ratio drawn towards the window's overall ratio by how few hops it holds (a bin of n hops weighs its own ratio n against 8; `priorHops`), or the nearest bin's, and gates the predicted master and the history's input as BS.1770 does; window schedule, step and slope rules unchanged; fixed arrays, no allocation (tested) | against main, error (LU): drum loop −14 / −11 / −9 0.05 / −0.07 / −0.11 → 0.06 / −0.01 / −0.01; mix 0.01 / 0.04 → 0.01 / 0.01; verse and chorus 0.27 / 0.19 → 0.19 / 0.06; new song 0.28 / 0.19 / 0.02 → 0.24 / 0.12 / 0.01; worst 0.28 → 0.24; Input from the ideal max 0.28 → **0.34 dB** (new song at −14: 0.17 → 0.34, Aim lands 0.24 LU loud from above and its own reading is within the deadband), drum loop −9 0.28 → 0.07 dB; every other report figure byte-identical; 152/152 engine tests (2 new). Without the pull towards the window's ratio (first draft) the drum loop at −9 read −0.19 LU. Held back by the merge rule for the Input-from-ideal figure |
 | 2026-12-18 | Aim harness gains a 72 s song with sections a short window would chase: a sustained intro fading in, a verse, a loud chorus, a breakdown of held tones, a last chorus with the full mix and an outro fading out, played six passes like the verse-and-chorus song; harness and report only | new song 0.28 / 0.19 / 0.02 LU at −14 / −11 / −9 LUFS (0 overs; Input 0.17, 0.11, 0.18 dB from the ideal); the report's worst error reads 0.28 LU because of the new case; every earlier Aim figure and every other report figure byte-identical (engine and plug-in untouched) |
 | 2026-12-17 | Key Low End (new switch in Advanced → Low End, off by default): with a key, `PeakLimiter`'s low-end hold and low-band link analyse the key's bass (its linked peak and mono average after Key Gain, the ride and the key's own oversampling filters) instead of the audio's; `LimiterChain::Settings::keyLowEnd`. The hold only widens the minimum window, so the ceiling argument is unchanged | keyed stems' gain mismatch 1.31 → 0.00 dB max, 0.19 → 0.00 dB mean, summed stems −0.20 dB held; 0 overs in 4 new key ceiling modes; the audio as its own key with it on is bit for bit no key (test, 24 modes); with no key it is bit for bit off (test); every existing report figure unchanged, ViSQOL too (CI report diff is new rows and CPU timing); CPU +0 % on the CI runner; 150/150 engine tests (2 new, 3 widened), 37/37 plug-in tests (1 new) |
 | 2026-12-17 | Exact clip (new switch in Advanced → Clipper, off by default): `LimiterChain::Settings::exactClip` turns on the clipper's exact pieces (closed-form second divided difference within a curve piece) at every oversampling factor, not only 32×. Report gains an Exact clip column, a knee table at 8× and 16×, and 4 ceiling modes (Rounded at 8× and 16×, sample and true peak) | order-2 aliasing with it on, 6 / 12 dB over: 16× hard knee −126.4 → −146.9 / −132.8 → −136.8 dB, 50 % knee −126.2 → −150.4 / −136.0 → −149.6, 100 % knee −126.2 → −150.8 / −136.1 → −149.6; 8× 50 % knee −137.0 → −143.1, 100 % −138.9 → −149.3, others within 0.1 dB (hard knee 6 dB over −120.1 → −120.0); 1×–4× within 0.1 dB, 32× bit-identical (tested); default output untouched, so every existing report figure is unchanged; 0 overs in the new ceiling modes |

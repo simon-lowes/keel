@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -192,4 +193,27 @@ TEST_CASE ("Aim counts every level the song has played and not only the window's
     }
     INFO ("ideal " << ideal << " dB, found " << gain << " dB");
     CHECK (std::abs (integrated (gain) - target) <= keel::LoudnessAim::deadbandLu + 0.02);
+}
+
+TEST_CASE ("Aim lands a steady, heavily limited loop on the target", "[aim]")
+{
+    // Deep limiting (about 16 dB of Input): a 2 s window meets each of the loop's
+    // levels only once or twice, so a level's own ratio is noisy and Aim draws it
+    // towards the window's overall ratio. Read level by level without that, the
+    // harness's loop at -9 LUFS ended 0.19 LU short with Input 0.58 dB low.
+    constexpr double rate = 44100.0;
+    keel::LimiterChain::Settings s;
+    s.ceiling = std::pow (10.0, -1.0 / 20.0);
+    s.oversampling = 4;
+    s.truePeak = true;
+    s.lowEndHold = 1.0;
+    auto song = keel::test::makeDrumLoop (2, static_cast<int> (8.0 * rate), rate);
+    for (auto& channel : song)
+        for (auto& v : channel)
+            v *= static_cast<float> (s.ceiling);
+
+    const auto run = keel::test::runAim (song, 40.0, -9.0, s, rate);
+    INFO ("found " << run.finalGainDb << " dB");
+    CHECK_THAT (run.laterIntegrated, WithinAbs (-9.0, 0.05));
+    CHECK (20.0 * std::log10 (run.samplePeak) <= -1.0);
 }

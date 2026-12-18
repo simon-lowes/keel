@@ -332,24 +332,24 @@ Two stems limited by two instances, as when a drum bus and a music bus are limit
 
 ## Aim
 
-Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds (`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain must add; what it adds at the current gain is measured per input level (0.5 LU bins of momentary loudness) over a window, 2 s at first, then 16 s once on target and doubling (up to 64 s), and applied to every level the song has played since Aim was switched on, gated as integrated loudness is, so a window holding only some sections doesn't stand in for the whole song. Each run below loops the song (six passes for the sectioned songs) from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); the master's integrated loudness is measured over the second half of the run. The ideal Input is found separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.
+Aim (new, off by default) moves Input until the master's integrated loudness reaches a target, then holds (`source/engine/LoudnessAim.h`). The input's integrated loudness before the Input gain fixes the lift the chain must add; what it adds at the current gain is measured per input level (0.5 LU bins of momentary loudness, each drawn towards the window's overall ratio by how few hops it holds) over a window, 2 s at first, then 16 s once on target and doubling (up to 64 s), and applied to every level the song has played since Aim was switched on, gated as integrated loudness is, so a window holding only some sections doesn't stand in for the whole song. Each run below loops the song (six passes for the sectioned songs) from Input 0 dB with Aim on, as the plug-in does (one step per 100 ms hop, applied from the next hop); the master's integrated loudness is measured over the second half of the run. The ideal Input is found separately by bisection at a fixed gain. Clear, 44.1 kHz, ceiling −1 dB, true peak 8×.
 
 | Song | Target (LUFS) | Run (s) | On target after (s) | Input found (dB) | Ideal Input (dB) | Master, second half (LUFS) | Error (LU) | Max sample peak (dB) |
 |---|---|---|---|---|---|---|---|---|
-| Drum loop | −14 | 40 | 7.5 | 3.95 | 3.95 | −14.01 | −0.01 | −1.22 |
-| Drum loop | −11 | 40 | 10.0 | 10.02 | 10.18 | −11.10 | −0.10 | −1.22 |
-| Drum loop | −9 | 40 | 12.5 | 15.43 | 16.01 | −9.19 | −0.19 | −1.21 |
-| Mix | −11 | 40 | 5.0 | 2.04 | 2.05 | −11.00 | 0.00 | −1.21 |
-| Mix | −9 | 40 | 7.5 | 4.97 | 5.08 | −9.03 | −0.03 | −1.21 |
-| Verse and chorus (32 s) | −14 | 192 | 7.5 | 6.54 | 6.31 | −13.81 | 0.19 | −1.26 |
-| Verse and chorus (32 s) | −11 | 192 | 7.5 | 10.83 | 10.79 | −10.98 | 0.02 | −1.21 |
-| Intro, breakdown, outro (72 s) | −14 | 432 | 7.5 | 4.67 | 4.37 | −13.74 | 0.26 | −1.21 |
-| Intro, breakdown, outro (72 s) | −11 | 432 | 10.0 | 11.36 | 11.00 | −10.83 | 0.17 | −1.21 |
-| Intro, breakdown, outro (72 s) | −9 | 432 | 15.0 | 15.68 | 15.51 | −8.94 | 0.06 | −1.21 |
+| Drum loop | −14 | 40 | 7.5 | 4.10 | 3.95 | −13.94 | 0.06 | −1.22 |
+| Drum loop | −11 | 40 | 10.0 | 10.17 | 10.18 | −11.01 | −0.01 | −1.22 |
+| Drum loop | −9 | 40 | 15.0 | 16.08 | 16.01 | −9.01 | −0.01 | −1.21 |
+| Mix | −11 | 40 | 5.0 | 2.05 | 2.05 | −10.99 | 0.01 | −1.21 |
+| Mix | −9 | 40 | 7.5 | 5.06 | 5.08 | −8.99 | 0.01 | −1.21 |
+| Verse and chorus (32 s) | −14 | 192 | 7.5 | 6.53 | 6.31 | −13.81 | 0.19 | −1.26 |
+| Verse and chorus (32 s) | −11 | 192 | 7.5 | 10.87 | 10.79 | −10.94 | 0.06 | −1.21 |
+| Intro, breakdown, outro (72 s) | −14 | 432 | 7.5 | 4.71 | 4.37 | −13.76 | 0.24 | −1.21 |
+| Intro, breakdown, outro (72 s) | −11 | 432 | 10.0 | 11.09 | 11.00 | −10.88 | 0.12 | −1.21 |
+| Intro, breakdown, outro (72 s) | −9 | 432 | 15.0 | 15.45 | 15.51 | −8.99 | 0.01 | −1.21 |
 | Mix (already louder) | −16 | 30 | at the end of Input's range | 0.00 | 0.00 | −12.88 | 3.12 | −1.65 |
 | Mix (out of reach) | −6 | 60 | at the end of Input's range | 24.00 | 24.00 | −7.90 | −1.90 | −1.21 |
 
-Worst error where the target is reachable: 0.26 LU. Where it isn't, Input stops at the end of its range (0 or 24 dB) and Aim says so.
+Worst error where the target is reachable: 0.24 LU. Where it isn't, Input stops at the end of its range (0 or 24 dB) and Aim says so.
 
 ## Clipper aliasing
 
