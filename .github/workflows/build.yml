@@ -23,21 +23,26 @@ jobs:
         include:
           - name: macOS (Universal)
             os: macos-15
+            artifact: Keel-macOS
             pluginval: pluginval_macOS.zip
             pluginval_sha256: 3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f
             pluginval_bin: pluginval.app/Contents/MacOS/pluginval
             cmake_args: -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           - name: Windows (x64)
             os: windows-2022
+            artifact: Keel-Windows-x64
             pluginval: pluginval_Windows.zip
             pluginval_sha256: c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab
             pluginval_bin: pluginval.exe
             cmake_args: -G "Visual Studio 17 2022" -A x64
-          # Builds and tests only for now; pluginval on Linux needs a source build
-          # (as in Drenched), added later.
+          # Linux pluginval is built from source with patch-pluginval.py's run-loop fix
+          # (as in Drenched; GPL test tool only, never shipped).
           - name: Linux (x64)
             os: ubuntu-24.04
-            pluginval: none
+            artifact: Keel-Linux-x64
+            pluginval: source
+            pluginval_bin: pluginval-build/pluginval_artefacts/Release/pluginval
+            pluginval_cmake_args: -G Ninja -DCMAKE_BUILD_TYPE=Release
             cmake_args: -G Ninja
 
     steps:
@@ -65,6 +70,14 @@ jobs:
         shell: bash
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_args }}
 
+      # The licence texts the installers ship must match NOTICE.md and the fetched sources.
+      - name: Check third-party licences are up to date
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 tools/third_party_licences.py build
+          git diff --exit-code packaging/third-party-licences.txt || { echo "Run tools/third_party_licences.py and commit the result"; exit 1; }
+
       - name: Build
         run: cmake --build build --config Release --parallel
 
@@ -90,29 +103,291 @@ jobs:
           name: keel-measurement-report
           path: measurement-report.md
 
-      - name: Validate plugin (pluginval)
-        if: matrix.pluginval != 'none'
+      - name: Cache pluginval
+        if: matrix.pluginval == 'source'
+        uses: actions/cache@v6
+        with:
+          path: pluginval-build/pluginval_artefacts
+          key: pluginval-v1.0.4-${{ matrix.artifact }}-${{ matrix.os }}-${{ hashFiles('.github/scripts/patch-pluginval.py') }}
+
+      - name: Build pluginval
+        if: matrix.pluginval == 'source'
         shell: bash
         run: |
-          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/${{ matrix.pluginval }}"
-          echo "${{ matrix.pluginval_sha256 }}  pluginval.zip" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
-          # The Windows image no longer ships unzip in Git Bash; 7-Zip is preinstalled there.
-          if command -v unzip >/dev/null; then unzip -q pluginval.zip; else 7z x -y pluginval.zip >/dev/null; fi
+          [ -f "${{ matrix.pluginval_bin }}" ] && exit 0
+          git clone --depth 1 --branch v1.0.4 --recurse-submodules --shallow-submodules \
+            https://github.com/Tracktion/pluginval.git pluginval-src
+          python3 .github/scripts/patch-pluginval.py pluginval-src
+          cmake -S pluginval-src -B pluginval-build ${{ matrix.pluginval_cmake_args }}
+          cmake --build pluginval-build --config Release --parallel
+
+      - name: Validate plugin (pluginval)
+        shell: bash
+        run: |
+          if [ "${{ matrix.pluginval }}" != "source" ]; then
+            curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/${{ matrix.pluginval }}"
+            echo "${{ matrix.pluginval_sha256 }}  pluginval.zip" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
+            # The Windows image no longer ships unzip in Git Bash; 7-Zip is preinstalled there.
+            if command -v unzip >/dev/null; then unzip -q pluginval.zip; else 7z x -y pluginval.zip >/dev/null; fi
+          fi
           VST3=$(find build -type d -name "Keel.vst3" -path "*Release*" | head -n 1)
           [ -n "$VST3" ] || VST3=$(find build -type d -name "Keel.vst3" | head -n 1)
           echo "Validating $VST3"
-          ./${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --validate "$VST3"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a ./${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --validate "$VST3"
+          else
+            ./${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --validate "$VST3"
+          fi
 
+      # Without this reason in its Info.plist, macOS gives the standalone app no audio input.
+      - name: Check the app asks for the microphone (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP=$(find build -type d -name "Keel.app" -path "*Release*" | head -n 1)
+          plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"
+
+      # Logic and GarageBand only load Audio Units that pass Apple's auval.
       - name: Validate Audio Unit (auval)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           AU=$(find build -type d -name "Keel.component" -path "*Release*" | head -n 1)
-          [ -n "$AU" ] || AU=$(find build -type d -name "Keel.component" | head -n 1)
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar 2>/dev/null || true
-          auval -v aufx Kel1 Keel
+          auval -strict -v aufx Kel1 Keel
+
+      - name: Validate CLAP (clap-validator)
+        shell: bash
+        run: |
+          V=0.3.2
+          case "$RUNNER_OS" in
+            Linux)   F=clap-validator-$V-ubuntu-18.04.tar.gz;   SUM=1476ed68f5657e76050e0c4f19790c02d819ecc62c35fd465059d21f05169cb1 ;;
+            macOS)   F=clap-validator-$V-macos-universal.tar.gz; SUM=3750f3729adfd8489f2b29019f7f2ed65ba71bf9d5049735f6a2ca0fccb18ffd ;;
+            Windows) F=clap-validator-$V-windows.zip;           SUM=68cdbe51c05489542b5420a870b7159b4cb352b5ce5c486f9bd8a9b49b75bdda ;;
+          esac
+          curl -fsSL -o "$F" "https://github.com/free-audio/clap-validator/releases/download/$V/$F"
+          echo "$SUM  $F" | { if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
+          case "$F" in
+            *.zip) if command -v unzip >/dev/null; then unzip -q "$F"; else 7z x -y "$F" >/dev/null; fi ;;
+            *) tar xzf "$F" ;;
+          esac
+          CV=$(find . -maxdepth 3 -type f \( -name clap-validator -o -name clap-validator.exe \) | head -n 1)
+          CLAP=$(find build -name "Keel.clap" -path "*Release*" -prune | head -n 1)
+          echo "Validating $CLAP with $CV"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a "$CV" validate "$CLAP"
+          else
+            "$CV" validate "$CLAP"
+          fi
+
+      # The runner is Apple Silicon, so everything above ran the arm64 half of the
+      # universal build only. Test and validate the Intel half under Rosetta too.
+      - name: Test and validate the Intel half (macOS, Rosetta)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          for t in build/tests/keel_tests build/tests/plugin/keel_plugin_tests; do
+            echo "$t: $(lipo -archs "$t")"
+            arch -x86_64 "$t"
+          done
+          VST3=$(find build -type d -name "Keel.vst3" -path "*Release*" | head -n 1)
+          arch -x86_64 ./${{ matrix.pluginval_bin }} --strictness-level 10 --validate-in-process --validate "$VST3"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          arch -x86_64 auval -strict -v aufx Kel1 Keel
+          CV=$(find . -maxdepth 3 -type f -name clap-validator | head -n 1)
+          CLAP=$(find build -name "Keel.clap" -path "*Release*" -prune | head -n 1)
+          arch -x86_64 "$CV" validate "$CLAP"
+
+      - name: Collect plugins
+        shell: bash
+        run: |
+          mkdir -p dist
+          find build -path "*_artefacts*" \( -name "*.vst3" -o -name "*.component" -o -name "*.clap" -o -name "*.app" -o -name "Keel.exe" -o -name "Keel" -type f \) -prune -exec cp -R {} dist/ \; || true
+          ls -la dist
+          case "$RUNNER_OS" in
+            macOS)   WANT="Keel.vst3 Keel.component Keel.clap Keel.app" ;;
+            Windows) WANT="Keel.vst3 Keel.clap Keel.exe" ;;
+            Linux)   WANT="Keel.vst3 Keel.clap Keel" ;;
+          esac
+          for f in $WANT; do [ -e "dist/$f" ] || { echo "not built: $f"; exit 1; }; done
+
+      # Windows: the folder, which windows-installer downloads. macOS and Linux: one .tar.gz,
+      # since a zipped artifact loses the executable bit.
+      - name: Upload plugins (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 7 }}
+          name: ${{ matrix.artifact }}
+          path: dist
+          if-no-files-found: error
+
+      - name: Pack plugins (macOS, Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: tar czf "${{ matrix.artifact }}.tar.gz" -C dist .
+
+      - name: Upload plugins (macOS, Linux)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 7 }}
+          path: ${{ matrix.artifact }}.tar.gz
+          archive: false
+          if-no-files-found: error
+
+      # The beta installer: one .pkg with each format as a component (not signed yet).
+      - name: Build installer (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^project(Keel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          bash packaging/macos/build-pkg.sh dist "$VERSION.$GITHUB_RUN_NUMBER" "Keel-$VERSION-build-$GITHUB_RUN_NUMBER-macOS.pkg"
+
+      # Install as a tester would, verify every bundle, architecture, deployment target,
+      # clean reinstall, and Audio Unit validation.
+      - name: Install and check the installer (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          rm -rf ~/Library/Audio/Plug-Ins/Components/Keel.component
+          sudo installer -pkg Keel-*-macOS.pkg -target /
+          for b in "/Library/Audio/Plug-Ins/VST3/Keel.vst3" "/Library/Audio/Plug-Ins/Components/Keel.component" \
+                   "/Library/Audio/Plug-Ins/CLAP/Keel.clap" "/Applications/Keel.app"; do
+            [ -d "$b" ] || { echo "not installed: $b"; exit 1; }
+            BIN="$b/Contents/MacOS/Keel"
+            ARCHS=$(lipo -archs "$BIN")
+            echo "$b: $ARCHS"
+            [[ "$ARCHS" == *x86_64* && "$ARCHS" == *arm64* ]] || { echo "$b is not universal"; exit 1; }
+            MINOS=$(vtool -show-build "$BIN" | awk '$1 == "minos" { print $2 }' | sort -u)
+            echo "$b: minos $MINOS"
+            [ "$MINOS" = "11.0" ] || { echo "$b needs macOS $MINOS, not 11.0"; exit 1; }
+            codesign --verify --verbose "$b"
+          done
+          [ -f "/Library/Application Support/Keel/Third-party licences.txt" ] || { echo "not installed: Third-party licences.txt"; exit 1; }
+          # Installing over an older build replaces each bundle instead of merging into it.
+          sudo touch /Library/Audio/Plug-Ins/VST3/Keel.vst3/Contents/stray.txt
+          sudo installer -pkg Keel-*-macOS.pkg -target /
+          [ ! -e /Library/Audio/Plug-Ins/VST3/Keel.vst3/Contents/stray.txt ] || { echo "reinstall kept a file the build doesn't have"; exit 1; }
+          codesign --verify --verbose /Library/Audio/Plug-Ins/VST3/Keel.vst3
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -strict -v aufx Kel1 Keel
+
+      - name: Build disk image (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^project(Keel VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          NAME="Keel-$VERSION-build-$GITHUB_RUN_NUMBER-macOS"
+          mkdir dmg
+          cp "$NAME.pkg" dmg/
+          cp packaging/third-party-licences.txt "dmg/Third-party licences.txt"
+          hdiutil create -volname "Keel $VERSION build $GITHUB_RUN_NUMBER" -srcfolder dmg -fs HFS+ -format UDZO -ov "$NAME.dmg"
+          hdiutil verify "$NAME.dmg"
+          hdiutil attach -nobrowse -mountpoint dmg-check "$NAME.dmg"
+          ls -la dmg-check
+          [ -f "dmg-check/$NAME.pkg" ] && [ -f "dmg-check/Third-party licences.txt" ] || { echo "disk image is missing a file"; exit 1; }
+          hdiutil detach dmg-check
+
+      - name: Upload disk image (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 7 }}
+          path: Keel-*-macOS.dmg
+          archive: false
+          if-no-files-found: error
+
+  windows-installer:
+    name: Windows installer
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Keel-Windows-x64
+          path: dist
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(Keel VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DAppVersion=$version" "/DBuild=$env:GITHUB_RUN_NUMBER" "/DSource=$PWD\dist" "/O$PWD\installer" packaging\windows\Keel.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem installer
+
+      # Run the installer silently as a tester would, verify binaries and static CRT,
+      # check clean reinstall, and uninstall cleanly.
+      - name: Install, check and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem installer\*.exe)[0].FullName
+          $run = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { Get-Content install.log; exit 1 }
+
+          # PE machine header: 0x8664 for x64.
+          function Machine ($path) {
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            return [BitConverter]::ToUInt16($bytes, $pe + 4)
+          }
+
+          $cf64 = "${env:CommonProgramFiles}"
+          $expected = @(
+            @("$cf64\VST3\Keel.vst3\Contents\x86_64-win\Keel.vst3", 0x8664),
+            @("$cf64\CLAP\Keel.clap", 0x8664),
+            @("${env:ProgramFiles}\Keel\Keel.exe", 0x8664))
+          foreach ($e in $expected) {
+            if (-not (Test-Path $e[0])) { Write-Error "not installed: $($e[0])"; exit 1 }
+            $m = Machine $e[0]
+            if ($m -ne $e[1]) { Write-Error ("{0} is machine 0x{1:x}, not 0x{2:x}" -f $e[0], $m, $e[1]); exit 1 }
+            Write-Host ("{0}: 0x{1:x}" -f $e[0], $m)
+          }
+          # No Visual C++ runtime DLLs needed: testers may not have the redistributable.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1).FullName
+          foreach ($e in $expected) {
+            $runtime = @(& $dumpbin /nologo /dependents $e[0] | Where-Object { $_ -match '(vcruntime|msvcp|ucrtbase|api-ms-win-crt)' })
+            if ($runtime.Count -ne 0) { Write-Error ("{0} needs {1}" -f $e[0], ($runtime.Trim() -join ', ')); exit 1 }
+          }
+
+          if (-not (Test-Path "${env:ProgramFiles}\Keel\Third-party licences.txt")) { Write-Error "not installed: Third-party licences.txt"; exit 1 }
+
+          # A reinstall replaces the bundle instead of merging into it, and takes away formats left unticked.
+          $stray = "$cf64\VST3\Keel.vst3\Contents\x86_64-win\stray.txt"
+          Set-Content $stray 'left by an older build'
+          $run = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/COMPONENTS=vst3', '/LOG=reinstall.log' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { Get-Content reinstall.log; exit 1 }
+          if (Test-Path $stray) { Write-Error "reinstall kept a file the build doesn't have"; exit 1 }
+          if (-not (Test-Path $expected[0][0])) { Write-Error "reinstall lost $($expected[0][0])"; exit 1 }
+          foreach ($gone in @("$cf64\CLAP\Keel.clap", "${env:ProgramFiles}\Keel\Keel.exe")) {
+            if (Test-Path $gone) { Write-Error "unticked but still installed: $gone"; exit 1 }
+          }
+
+          # The uninstaller hands over to a copy of itself, so wait for the files to go.
+          Start-Process "${env:ProgramFiles}\Keel\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $left = @()
+          for ($i = 0; $i -lt 60; $i++) {
+            $left = @($expected | ForEach-Object { $_[0] } | Where-Object { Test-Path $_ })
+            if ($left.Count -eq 0) { break }
+            Start-Sleep -Seconds 1
+          }
+          if ($left.Count -ne 0) { Write-Error "left behind: $($left -join ', ')"; exit 1 }
+          Write-Host "Uninstalled cleanly"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 7 }}
+          path: installer/*.exe
+          archive: false
+          if-no-files-found: error
 
   sanitizers:
     name: Engine (address + undefined sanitizers)

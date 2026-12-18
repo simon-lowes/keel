@@ -73,6 +73,19 @@ namespace
         range.setSkewForCentre (centre);
         return range;
     }
+
+    // Skewed continuous ranges format to fixed decimal places so value -> text -> value
+    // -> text round-trips identically despite 1-ULP pow() drift across platforms.
+    juce::AudioParameterFloatAttributes msAttributes (int decimals)
+    {
+        return juce::AudioParameterFloatAttributes()
+            .withLabel ("ms")
+            .withStringFromValueFunction ([decimals] (float value, int maxLen)
+            {
+                auto text = juce::String (value, decimals);
+                return maxLen > 0 ? text.substring (0, maxLen) : text;
+            });
+    }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout()
@@ -85,12 +98,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
                                          Attributes().withLabel ("dB")));
     layout.add (std::make_unique<Float> (ceilingId, "Ceiling", juce::NormalisableRange<float> { -12.0f, 0.0f, 0.01f }, -1.0f,
                                          Attributes().withLabel ("dB")));
-    layout.add (std::make_unique<Float> (attackId, "Attack", skewedRange (0.05f, 5.0f, 1.0f), 1.5f,
-                                         Attributes().withLabel ("ms")));
-    layout.add (std::make_unique<Float> (holdId, "Hold", skewedRange (0.0f, 100.0f, 10.0f), 0.0f,
-                                         Attributes().withLabel ("ms")));
-    layout.add (std::make_unique<Float> (releaseId, "Release", skewedRange (1.0f, 1000.0f, 80.0f), 50.0f,
-                                         Attributes().withLabel ("ms")));
+    layout.add (std::make_unique<Float> (attackId, "Attack", skewedRange (0.05f, 5.0f, 1.0f), 1.5f, msAttributes (2)));
+    layout.add (std::make_unique<Float> (holdId, "Hold", skewedRange (0.0f, 100.0f, 10.0f), 0.0f, msAttributes (1)));
+    layout.add (std::make_unique<Float> (releaseId, "Release", skewedRange (1.0f, 1000.0f, 80.0f), 50.0f, msAttributes (1)));
     layout.add (std::make_unique<juce::AudioParameterChoice> (oversamplingId, "Oversampling",
                                                               juce::StringArray { "Off", "2x", "4x", "8x", "16x", "32x" }, 2));
     layout.add (std::make_unique<juce::AudioParameterBool> (truePeakId, "True Peak", true));
@@ -193,7 +203,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // latency and starts the gain moving later before each peak; an attack longer than
     // it is shortened to fit.
     layout.add (std::make_unique<Float> (lookaheadId, "Lookahead", skewedRange (0.1f, static_cast<float> (1000.0 * lookaheadSeconds), 1.5f),
-                                         static_cast<float> (1000.0 * lookaheadSeconds), Attributes().withLabel ("ms")));
+                                         static_cast<float> (1000.0 * lookaheadSeconds), msAttributes (2)));
 
     // External key: the limiter also listens to the side-chain input, so it can turn
     // the master down for a signal it doesn't play (it never turns it up, and the
