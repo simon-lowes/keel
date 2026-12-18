@@ -376,6 +376,16 @@ Aim (new, off by default) moves Input until the master's integrated loudness rea
 
 Worst error where the target is reachable: 0.24 LU. Where it isn't, Input stops at the end of its range (0 or 24 dB) and Aim says so.
 
+### Single pass
+
+A 184 s song (intro, verse, chorus, verse, chorus, breakdown of held tones, bridge, last chorus, fading outro) played once, start to finish, from Input 0 dB with Aim on. *During the pass* is the master's integrated loudness over that one play, Aim's approach included; *bounce* is a second play at the Input Aim left, as an offline bounce after the pass would read. Ideal Input by bisection over a whole play. Measurement only: not checked against the 0.3 LU target above.
+
+| Target (LUFS) | Input found (dB) | Ideal Input (dB) | During the pass (LUFS) | Bounce (LUFS) | Bounce error (LU) | Max sample peak (dB) |
+|---|---|---|---|---|---|---|
+| −14 | 7.44 | 4.53 | −11.65 | −12.36 | 1.64 | −1.21 |
+| −11 | 13.01 | 10.58 | −9.87 | −9.99 | 1.01 | −1.21 |
+| −9 | 17.88 | 15.57 | −8.56 | −8.38 | 0.62 | −1.21 |
+
 ## Clipper aliasing
 
 A 5 kHz sine 6 dB over the clipper's threshold, hard knee; everything that isn't the tone or its harmonics, relative to the tone (lower is better). Method: `docs/measurements/clipper-aliasing.md`. Keel uses second-order ADAA; Exact clip (an option, off by default) computes it in closed form at every factor, as 32× always does.
