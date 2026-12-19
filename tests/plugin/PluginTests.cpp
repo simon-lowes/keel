@@ -1355,3 +1355,226 @@ TEST_CASE ("Concurrent audio processing and parameter/UI traffic stays race-free
     audio.join();
     CHECK (audioOk.load());
 }
+
+namespace
+{
+    struct GoldenSummary
+    {
+        int latency = 0;
+        double rmsL = 0.0;
+        double rmsR = 0.0;
+        double rmsDiff = 0.0;
+        double peak = 0.0;
+    };
+
+    /** Deterministic 1-second stereo master signal exercising bass hold, slow ride,
+        transients, clipper, stereo linking and true-peak safety. */
+    GoldenSummary renderGolden (keel::KeelProcessor& p)
+    {
+        constexpr int totalSamples = 48000;
+        constexpr int blockSize = 512;
+        p.prepareToPlay (rate, blockSize);
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+
+        double sumL2 = 0.0, sumR2 = 0.0, sumDiff2 = 0.0;
+        double maxAbs = 0.0;
+
+        for (int pos = 0; pos < totalSamples; pos += blockSize)
+        {
+            const int n = juce::jmin (blockSize, totalSamples - pos);
+            buffer.setSize (2, n, false, false, true);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = static_cast<double> (pos + i) / rate;
+                const double beat = std::fmod (t, 0.25);
+                const double sub = 0.45 * std::exp (-beat * 9.0) * std::sin (2.0 * std::numbers::pi * 60.0 * t);
+                const double chord = 0.22 * std::sin (2.0 * std::numbers::pi * 330.0 * t)
+                                     + 0.18 * std::sin (2.0 * std::numbers::pi * 523.25 * t);
+                const double hitL = 0.60 * std::exp (-beat * 45.0) * std::sin (2.0 * std::numbers::pi * 2400.0 * t);
+                const double hitR = 0.55 * std::exp (-std::fmod (t + 0.125, 0.25) * 40.0) * std::sin (2.0 * std::numbers::pi * 7100.0 * t);
+                buffer.setSample (0, i, static_cast<float> (sub + 1.10 * chord + hitL));
+                buffer.setSample (1, i, static_cast<float> (sub + 0.85 * chord + hitR));
+            }
+            p.processBlock (buffer, midi);
+
+            const float* l = buffer.getReadPointer (0);
+            const float* r = buffer.getReadPointer (1);
+            for (int i = 0; i < n; ++i)
+            {
+                const double lv = l[i], rv = r[i];
+                sumL2 += lv * lv;
+                sumR2 += rv * rv;
+                const double d = lv - rv;
+                sumDiff2 += d * d;
+                maxAbs = std::max (maxAbs, std::max (std::abs (lv), std::abs (rv)));
+            }
+        }
+
+        return { p.currentLatency(),
+                 std::sqrt (sumL2 / totalSamples),
+                 std::sqrt (sumR2 / totalSamples),
+                 std::sqrt (sumDiff2 / totalSamples),
+                 maxAbs };
+    }
+}
+
+TEST_CASE ("v0.1 styles keep their golden renders and latency", "[plugin][styles][golden]")
+{
+    struct ExpectedStyle
+    {
+        const char* name;
+        int latency;
+        double rmsL;
+        double rmsR;
+        double rmsDiff;
+        double peak;
+    };
+
+    // Frozen v0.1 golden figures for the deterministic 1-second stereo signal at
+    // 48 kHz, Input +8 dB, Ceiling -1 dB, default 4x oversampling and 8x true peak.
+    // Once v0.1 ships, existing styles are never retuned; new sounds arrive as new styles.
+    constexpr ExpectedStyle expected[] = {
+        { "Clear",       465, 0.3305055, 0.2827190, 0.1302488, 0.8696998 },
+        { "Dense",       465, 0.3476868, 0.2967847, 0.1345667, 0.8696998 },
+        { "Punch",       465, 0.2860482, 0.2467649, 0.1261464, 0.8696998 },
+        { "Steady Bass", 465, 0.2830492, 0.2442176, 0.1199515, 0.8696998 },
+        { "Forward",     465, 0.3816822, 0.3303830, 0.1617074, 0.8696998 },
+        { "Wide",        465, 0.3386162, 0.2895220, 0.1394981, 0.8696997 },
+        { "Rounded",     465, 0.4460876, 0.3992797, 0.1919278, 0.8696998 },
+    };
+
+    const auto& allStyles = keel::styles();
+    REQUIRE (allStyles.size() >= std::size (expected));
+    const double ceilingGain = juce::Decibels::decibelsToGain (-1.0);
+
+    for (std::size_t i = 0; i < std::size (expected); ++i)
+    {
+        INFO ("style: " << expected[i].name);
+        REQUIRE (allStyles[i].name == expected[i].name);
+
+        keel::KeelProcessor p;
+        keel::applyStyle (allStyles[i], p.parameters);
+        set (p, keel::ids::input, 8.0f);
+        set (p, keel::ids::ceiling, -1.0f);
+
+        const auto got = renderGolden (p);
+        CHECK (got.latency == expected[i].latency);
+        CHECK (got.peak <= ceilingGain);
+        CHECK_THAT (got.rmsL, WithinAbs (expected[i].rmsL, 1.0e-4));
+        CHECK_THAT (got.rmsR, WithinAbs (expected[i].rmsR, 1.0e-4));
+        CHECK_THAT (got.rmsDiff, WithinAbs (expected[i].rmsDiff, 1.0e-4));
+        CHECK_THAT (got.peak, WithinAbs (expected[i].peak, 1.0e-4));
+    }
+}
+
+TEST_CASE ("A frozen v0.1 session loads with every parameter and matches its golden render", "[plugin][state][golden]")
+{
+    // Exact stateVersion=1 XML saved by Keel v0.1, plus an unknown future parameter
+    // to ensure older/newer sessions remain resilient across versions.
+    static constexpr const char* frozenV01Xml = R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<Keel stateVersion="1">
+  <PARAM id="aim" value="0.0"/>
+  <PARAM id="aimTarget" value="-14.0"/>
+  <PARAM id="attack" value="2.200000047683716"/>
+  <PARAM id="ceiling" value="-1.5"/>
+  <PARAM id="clipBalance" value="35.0"/>
+  <PARAM id="clipKnee" value="45.0"/>
+  <PARAM id="dcFilter" value="1.0"/>
+  <PARAM id="deliveryCheck" value="1.0"/>
+  <PARAM id="deliveryPeak" value="-1.0"/>
+  <PARAM id="deliveryTarget" value="-14.0"/>
+  <PARAM id="deliveryTolerance" value="1.0"/>
+  <PARAM id="dither" value="0.0"/>
+  <PARAM id="ditherShape" value="0.0"/>
+  <PARAM id="ditherShaping" value="0.0"/>
+  <PARAM id="edge" value="20.0"/>
+  <PARAM id="exactClip" value="1.0"/>
+  <PARAM id="finePeaks" value="1.0"/>
+  <PARAM id="highWeight" value="-1.0"/>
+  <PARAM id="hold" value="3.0"/>
+  <PARAM id="input" value="6.5"/>
+  <PARAM id="keyGain" value="0.0"/>
+  <PARAM id="keyInput" value="0.0"/>
+  <PARAM id="keyLowEnd" value="0.0"/>
+  <PARAM id="listen" value="0.0"/>
+  <PARAM id="lookahead" value="2.499999761581421"/>
+  <PARAM id="lowBandLink" value="70.0"/>
+  <PARAM id="lowEndHold" value="80.0"/>
+  <PARAM id="lowEndStability" value="-10.0"/>
+  <PARAM id="lowWeight" value="-3.0"/>
+  <PARAM id="midWeight" value="1.5"/>
+  <PARAM id="msLink" value="75.0"/>
+  <PARAM id="oversampling" value="2.0"/>
+  <PARAM id="preview" value="0.0"/>
+  <PARAM id="previewTarget" value="-14.0"/>
+  <PARAM id="punchDensity" value="15.0"/>
+  <PARAM id="release" value="75.00003051757812"/>
+  <PARAM id="releaseAdapt" value="65.0"/>
+  <PARAM id="ride" value="25.0"/>
+  <PARAM id="steadyLink" value="50.0"/>
+  <PARAM id="stereoLink" value="60.0"/>
+  <PARAM id="tightTruePeak" value="1.0"/>
+  <PARAM id="truePeak" value="1.0"/>
+  <PARAM id="truePeakGrid" value="1.0"/>
+  <PARAM id="futureOption" value="42.0"/>
+</Keel>
+)xml";
+
+    auto parsed = juce::parseXML (frozenV01Xml);
+    REQUIRE (parsed != nullptr);
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary (*parsed, state);
+
+    keel::KeelProcessor restored;
+    // Scramble parameters before loading so every restored value is proven to come from the blob.
+    set (restored, keel::ids::input, 19.0f);
+    set (restored, keel::ids::ceiling, -6.0f);
+    set (restored, keel::ids::lookahead, 0.5f);
+    set (restored, keel::ids::oversampling, 0.0f);
+    set (restored, keel::ids::truePeak, 0.0f);
+    set (restored, keel::ids::steadyLink, 0.0f);
+
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+
+    CHECK_THAT (value (restored, keel::ids::input), WithinAbs (6.5, 1.0e-4));
+    CHECK_THAT (value (restored, keel::ids::ceiling), WithinAbs (-1.5, 1.0e-4));
+    CHECK_THAT (value (restored, keel::ids::attack), WithinAbs (2.2, 1.0e-3));
+    CHECK_THAT (value (restored, keel::ids::hold), WithinAbs (3.0, 1.0e-3));
+    CHECK_THAT (value (restored, keel::ids::release), WithinAbs (75.0, 1.0e-2));
+    CHECK_THAT (value (restored, keel::ids::lookahead), WithinAbs (2.5, 1.0e-3));
+    CHECK (value (restored, keel::ids::tightTruePeak) == 1.0f);
+    CHECK (value (restored, keel::ids::finePeaks) == 1.0f);
+    CHECK (value (restored, keel::ids::dcFilter) == 1.0f);
+    CHECK (value (restored, keel::ids::exactClip) == 1.0f);
+    CHECK_THAT (value (restored, keel::ids::steadyLink), WithinAbs (50.0, 1.0e-4));
+    CHECK_THAT (value (restored, keel::ids::stereoLink), WithinAbs (60.0, 1.0e-4));
+
+    const auto got = renderGolden (restored);
+    CHECK (got.latency == 345);
+    CHECK (got.peak <= juce::Decibels::decibelsToGain (-1.5));
+    CHECK_THAT (got.rmsL, WithinAbs (0.3231915, 1.0e-4));
+    CHECK_THAT (got.rmsR, WithinAbs (0.2762886, 1.0e-4));
+    CHECK_THAT (got.rmsDiff, WithinAbs (0.1372376, 1.0e-4));
+    CHECK_THAT (got.peak, WithinAbs (0.8399542, 1.0e-4));
+}
+
+TEST_CASE ("Corrupt, empty or foreign state never crashes or overwrites parameters", "[plugin][state]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::input, 7.25f);
+    set (processor, keel::ids::ceiling, -2.5f);
+
+    processor.setStateInformation (nullptr, 0);
+    const char garbage[] = "not a valid JUCE XML binary state blob";
+    processor.setStateInformation (garbage, static_cast<int> (sizeof (garbage)));
+
+    auto foreignXml = juce::parseXML ("<OtherPlugin><PARAM id=\"input\" value=\"0.0\"/></OtherPlugin>");
+    REQUIRE (foreignXml != nullptr);
+    juce::MemoryBlock foreign;
+    juce::AudioProcessor::copyXmlToBinary (*foreignXml, foreign);
+    processor.setStateInformation (foreign.getData(), static_cast<int> (foreign.getSize()));
+
+    CHECK_THAT (value (processor, keel::ids::input), WithinAbs (7.25, 1.0e-4));
+    CHECK_THAT (value (processor, keel::ids::ceiling), WithinAbs (-2.5, 1.0e-4));
+}
