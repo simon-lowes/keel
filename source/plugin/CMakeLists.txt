@@ -71,6 +71,12 @@ target_link_libraries(Keel
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    # The 32-bit standalone app gets 4 GB of address space on 64-bit Windows, not 2.
+    # (A plug-in gets whatever its host was linked with.)
+    target_link_options(Keel_Standalone PRIVATE /LARGEADDRESSAWARE)
+endif()
+
 if(KEEL_BUILD_CLAP)
     clap_juce_extensions_plugin(TARGET Keel
         CLAP_ID "com.keel.keel"
