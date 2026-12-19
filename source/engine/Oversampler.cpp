@@ -179,7 +179,7 @@ void Oversampler::prepare (int numChannels, int maxBlockSize, int maxFactor)
 {
     channelCount = std::max (numChannels, 1);
     maxBlock = std::max (maxBlockSize, 1);
-    maxStagesPrepared = std::clamp (std::bit_width (static_cast<unsigned> (std::max (maxFactor, 1))) - 1, 0, maxStages);
+    maxStagesPrepared = std::clamp (static_cast<int> (std::bit_width (static_cast<unsigned> (std::max (maxFactor, 1)))) - 1, 0, maxStages);
 
     for (int s = 0; s < maxStagesPrepared; ++s)
     {
@@ -203,7 +203,7 @@ void Oversampler::prepare (int numChannels, int maxBlockSize, int maxFactor)
 
 int Oversampler::latencyForFactor (int factor) const noexcept
 {
-    const int s = std::clamp (std::bit_width (static_cast<unsigned> (std::max (factor, 1))) - 1, 0, maxStages);
+    const int s = std::clamp (static_cast<int> (std::bit_width (static_cast<unsigned> (std::max (factor, 1)))) - 1, 0, maxStages);
 
     // Total delay in top-rate samples, then rounded up to a whole base-rate sample.
     int topDelay = 0;
@@ -218,7 +218,7 @@ int Oversampler::latencyForFactor (int factor) const noexcept
 
 void Oversampler::setFactor (int factor) noexcept
 {
-    stages = std::clamp (std::bit_width (static_cast<unsigned> (std::max (factor, 1))) - 1, 0, maxStagesPrepared);
+    stages = std::clamp (static_cast<int> (std::bit_width (static_cast<unsigned> (std::max (factor, 1)))) - 1, 0, maxStagesPrepared);
 
     int topDelay = 0;
     for (int i = 0; i < stages; ++i)
