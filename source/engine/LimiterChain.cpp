@@ -9,7 +9,7 @@ namespace keel
 
 int LimiterChain::factorIndex (int factor) noexcept
 {
-    return std::clamp (std::bit_width (static_cast<unsigned> (std::max (factor, 1))) - 1, 0, 5);
+    return std::clamp (static_cast<int> (std::bit_width (static_cast<unsigned> (std::max (factor, 1)))) - 1, 0, 5);
 }
 
 int LimiterChain::detectorIndex (int factor) noexcept

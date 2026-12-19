@@ -199,5 +199,5 @@ This is a beta. If something sounds, looks or behaves wrong, please tell us and 
 
 - Your host (DAW) and its version, plus the format you loaded (VST3, Audio Unit, CLAP or Standalone).
 - Your macOS or Windows version and CPU (Apple Silicon, Intel, etc.).
-- The Keel build number (from the installer filename) and what you were doing when it happened.
+- The Keel build number (shown in the bottom-right corner of Keel and in the installer filename) and what you were doing when it happened.
 - If it is an audio issue, the style or settings used (or a short bounced clip showing the problem).
