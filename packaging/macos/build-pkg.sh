@@ -54,13 +54,13 @@ sed "s/@VERSION@/$VERSION/g" "$HERE/distribution.xml" > "$WORK/distribution.xml"
 mkdir -p "$WORK/resources"
 cp "$HERE/welcome.txt" "$HERE/conclusion.txt" "$HERE/../third-party-licences.txt" "$WORK/resources/"
 
-SIGN_ARGS=()
 if [ -n "${APPLE_INSTALLER_IDENTITY:-}" ]; then
-    SIGN_ARGS=(--sign "$APPLE_INSTALLER_IDENTITY")
+    productbuild --sign "$APPLE_INSTALLER_IDENTITY" --distribution "$WORK/distribution.xml" \
+                 --package-path "$WORK" --resources "$WORK/resources" "$OUT"
+else
+    productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK" \
+                 --resources "$WORK/resources" "$OUT"
 fi
-
-productbuild "${SIGN_ARGS[@]}" --distribution "$WORK/distribution.xml" --package-path "$WORK" \
-             --resources "$WORK/resources" "$OUT"
 
 # A quick look that every component made it in.
 pkgutil --expand "$OUT" "$WORK/check"
