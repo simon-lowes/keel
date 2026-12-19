@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang xml:lang>
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Keel user guide</title>
+  <style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+
+ul.task-list[class]{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+font-size: inherit;
+width: 0.8em;
+margin: 0 0.8em 0.2em -1.6em;
+vertical-align: middle;
+}
+.display.math{display: block; text-align: center; margin: 0.5rem auto;}
+
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+{ counter-reset: source-line 0; }
+pre.numberSource code > span
+{ position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+{ content: counter(source-line);
+position: relative; left: -1em; text-align: right; vertical-align: baseline;
+border: none; display: inline-block;
+-webkit-touch-callout: none; -webkit-user-select: none;
+-khtml-user-select: none; -moz-user-select: none;
+-ms-user-select: none; user-select: none;
+padding: 0 4px; width: 4em;
+color: #aaaaaa;
+}
+pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa; padding-left: 4px; }
+div.sourceCode
+{ }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+code span.al { color: #ff0000; font-weight: bold; } 
+code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.at { color: #7d9029; } 
+code span.bn { color: #40a070; } 
+code span.bu { color: #008000; } 
+code span.cf { color: #007020; font-weight: bold; } 
+code span.ch { color: #4070a0; } 
+code span.cn { color: #880000; } 
+code span.co { color: #60a0b0; font-style: italic; } 
+code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.do { color: #ba2121; font-style: italic; } 
+code span.dt { color: #902000; } 
+code span.dv { color: #40a070; } 
+code span.er { color: #ff0000; font-weight: bold; } 
+code span.ex { } 
+code span.fl { color: #40a070; } 
+code span.fu { color: #06287e; } 
+code span.im { color: #008000; font-weight: bold; } 
+code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.kw { color: #007020; font-weight: bold; } 
+code span.op { color: #666666; } 
+code span.ot { color: #007020; } 
+code span.pp { color: #bc7a00; } 
+code span.sc { color: #4070a0; } 
+code span.ss { color: #bb6688; } 
+code span.st { color: #4070a0; } 
+code span.va { color: #19177c; } 
+code span.vs { color: #4070a0; } 
+code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } 
+</style>
+  <style type="text/css">body { max-width: 46em; margin: 2em auto; padding: 0 1.25em; font: 16px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1d1f21; background: #fff; }
+h1.title { font-size: 1.9em; line-height: 1.2; }
+h1 { font-size: 1.45em; margin-top: 2em; border-bottom: 1px solid #d8dadc; padding-bottom: .2em; }
+h2 { font-size: 1.15em; margin-top: 1.5em; }
+h3 { font-size: 1em; }
+nav#TOC { columns: 2; font-size: .95em; } nav#TOC ul { margin: 0; padding-left: 1.2em; }
+table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: .94em; }
+th, td { border: 1px solid #d8dadc; padding: .35em .6em; text-align: left; vertical-align: top; }
+th { background: #f3f4f5; }
+
+tr:has(> :nth-child(4)) > :nth-child(n+3) { white-space: nowrap; }
+code, pre { font-family: Menlo, Consolas, monospace; font-size: .9em; background: #f3f4f5; }
+pre { padding: .7em 1em; overflow-x: auto; }
+a { color: #1f5fa8; }
+@media (prefers-color-scheme: dark) {
+body { color: #e4e6e8; background: #17191b; }
+th { background: #23262a; } code, pre { background: #23262a; }
+th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
+}
+</style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Keel user guide</h1>
+</header>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#installing" id="toc-installing">Installing</a></li>
+<li><a href="#first-look" id="toc-first-look">First look</a></li>
+<li><a href="#styles" id="toc-styles">Styles</a></li>
+<li><a href="#controls" id="toc-controls">Controls</a></li>
+<li><a href="#listening" id="toc-listening">Listening</a></li>
+<li><a href="#aim" id="toc-aim">Aim</a></li>
+<li><a href="#meters-cost-and-delivery-check" id="toc-meters-cost-and-delivery-check">Meters, cost and delivery check</a></li>
+<li><a href="#latency-and-measurements" id="toc-latency-and-measurements">Latency and measurements</a></li>
+<li><a href="#reporting-bugs" id="toc-reporting-bugs">Reporting bugs</a></li>
+</ul>
+</nav>
+<p>Keel is a mastering limiter: loud, transparent masters with a ceiling you can trust, deep control over transients and release, every control explained, and published measurements to back it up.</p>
+<p>This guide covers installation, every control and meter, and how to report a bug (see <a href="#reporting-bugs">Reporting bugs</a>).</p>
+<h1 id="installing">Installing</h1>
+<p>Keel comes as VST3, Audio Unit (macOS only), CLAP and a standalone app. There is no AAX (Pro Tools) version in this beta, and no VST2.</p>
+<p>You need macOS 11 or later (Apple Silicon or Intel), or 64-bit Windows 10 or 11.</p>
+<h2 id="macos">macOS</h2>
+<ol type="1">
+<li>Open the disk image (<code>.dmg</code>), then the <code>.pkg</code> installer inside it. The installer is unsigned, so macOS won’t open it with a double-click at first:
+<ul>
+<li>On macOS 15 (Sequoia) or later, double-click it once and click <strong>Done</strong> when macOS refuses. Then go to System Settings &gt; Privacy &amp; Security, scroll down to the message about Keel, click <strong>Open Anyway</strong> and confirm with your password.</li>
+<li>On macOS 11 to 14, right-click it and choose <strong>Open</strong>, then <strong>Open</strong> again. If macOS still refuses, use <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security as above.</li>
+</ul></li>
+<li>Choose <strong>Customise</strong> if you want to leave out any of the Audio Unit, VST3, CLAP, the standalone app or the user guide.</li>
+</ol>
+<p>The plug-ins go in <code>/Library/Audio/Plug-Ins</code> (<code>Components</code>, <code>VST3</code> and <code>CLAP</code>), the app in <code>/Applications</code>, and this guide and third-party licences in <code>/Library/Application Support/Keel</code>.</p>
+<p>The first time the standalone app uses your audio input, macOS asks whether Keel may use the microphone. Choose <strong>Allow</strong>, or the app hears silence. You can change it later in System Settings &gt; Privacy &amp; Security &gt; Microphone.</p>
+<p>If you were sent a plug-in on its own rather than the installer, clear the quarantine flag before loading it, for example:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">xattr</span> <span class="at">-dr</span> com.apple.quarantine /Library/Audio/Plug-Ins/VST3/Keel.vst3</span></code></pre></div>
+<h2 id="windows">Windows</h2>
+<p>Run the setup program (<code>.exe</code>). It is unsigned, so when Windows warns you, choose <strong>More info &gt; Run anyway</strong>. You can install everything or pick the VST3, CLAP and standalone app.</p>
+<p>If Windows instead says <strong>Smart App Control</strong> blocked it, there is no way past that for an unsigned program. Please tell us: this beta can’t install on that PC until Keel is signed.</p>
+<p>The plug-ins go in <code>C:\Program Files\Common Files\VST3</code> and <code>C:\Program Files\Common Files\CLAP</code>. The standalone app, this guide and the third-party licences go in <code>C:\Program Files\Keel</code>, with shortcuts in the Start menu.</p>
+<p>Installing a newer build over an older one replaces it cleanly. Any format you leave unticked during a reinstall is removed so hosts don’t keep loading an old copy.</p>
+<h2 id="removing-keel">Removing Keel</h2>
+<p>On Windows, use Settings &gt; Apps &gt; Keel &gt; Uninstall.</p>
+<p>On macOS, drag these to the Bin (macOS asks for your password), then run <code>sudo pkgutil --forget</code> for each component so the installer forgets them:</p>
+<ul>
+<li><code>/Library/Audio/Plug-Ins/Components/Keel.component</code></li>
+<li><code>/Library/Audio/Plug-Ins/VST3/Keel.vst3</code></li>
+<li><code>/Library/Audio/Plug-Ins/CLAP/Keel.clap</code></li>
+<li><code>/Applications/Keel.app</code></li>
+<li><code>/Library/Application Support/Keel</code></li>
+</ul>
+<div class="sourceCode" id="cb2"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> p <span class="kw">in</span> au vst3 clap app docs<span class="kw">;</span> <span class="cf">do</span> <span class="fu">sudo</span> pkgutil <span class="at">--forget</span> com.keel.keel.<span class="va">$p</span><span class="kw">;</span> <span class="cf">done</span></span></code></pre></div>
+<h2 id="finding-it-in-your-host">Finding it in your host</h2>
+<p>If Keel doesn’t appear, rescan plug-ins in your host. Logic Pro lists it under <strong>Audio Units &gt; Keel</strong>.</p>
+<h1 id="first-look">First look</h1>
+<p>The window is arranged into five areas:</p>
+<ul>
+<li><strong>Top bar</strong>: what you hear (<strong>Output</strong>, <strong>Compare</strong>, <strong>Delta</strong>), <strong>Streaming Preview</strong> (Off, −14 LUFS, −16 LUFS, Custom), and the exact <strong>Latency</strong> reported to your host in samples and milliseconds.</li>
+<li><strong>Main controls</strong>: <strong>Input</strong>, <strong>Ceiling</strong>, <strong>Aim</strong>, <strong>Style</strong>, <strong>True Peak</strong> (with its grid and <strong>Tight</strong>), <strong>Fine Peaks</strong>, <strong>Oversampling</strong>, <strong>DC Filter</strong>, <strong>Dither</strong>, and the three macros (<strong>Punch / Density</strong>, <strong>Low-end Stability</strong>, <strong>Edge</strong>).</li>
+<li><strong>Meters</strong>: ten seconds of gain-reduction history; Momentary, Short-term and Integrated loudness, Loudness Range, True Peak, current gain reduction, input Short-term loudness, <strong>Gained</strong> and <strong>Distortion</strong>, and <strong>Delivery Check</strong> beneath them. The meters always show the real master, whatever listening mode is chosen.</li>
+<li><strong>Advanced panel</strong>: opens beneath the main controls to expose every detailed parameter (Timing, Clipper, Low End, Detection and Stereo, Key). When a macro moves a control, a gold arc runs from the control’s own setting to where it now sits.</li>
+<li><strong>Help bar</strong>: along the bottom, showing a one-line explanation of whatever control the pointer is over.</li>
+</ul>
+<h1 id="styles">Styles</h1>
+<p>A <strong>Style</strong> is a starting point that sets the timing, low-end, detection, stereo and clipper controls and returns the three macros to 0 %. Input, Ceiling, Lookahead, True Peak, Tight, Fine Peaks, DC Filter, Oversampling, Exact Clip, Key Input, Key Gain, Key Low End, Steady Link, Aim, Dither and Listening are left alone. As soon as any style parameter differs, the box reads <strong>Custom</strong>.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Style</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Clear</strong></td>
+<td>Transparent: catches peaks and otherwise stays out of the way.</td>
+</tr>
+<tr class="even">
+<td><strong>Dense</strong></td>
+<td>Loud and even: a slow ride does much of the work, so the level stays up between hits.</td>
+</tr>
+<tr class="odd">
+<td><strong>Punch</strong></td>
+<td>Lets drums hit: a short attack and slow release keep transients standing out.</td>
+</tr>
+<tr class="even">
+<td><strong>Steady Bass</strong></td>
+<td>For heavy low end: bass never pumps or distorts, and stays centred.</td>
+</tr>
+<tr class="odd">
+<td><strong>Forward</strong></td>
+<td>Brighter and more upfront: an anti-aliased clipper takes half of the peaks.</td>
+</tr>
+<tr class="even">
+<td><strong>Wide</strong></td>
+<td>Keeps a wide mix wide: channels limit more independently while bass stays linked.</td>
+</tr>
+<tr class="odd">
+<td><strong>Rounded</strong></td>
+<td>For drum-led mixes: a soft anti-aliased clipper rounds off the hits so the gain barely moves (sustained peaks get rounded too).</td>
+</tr>
+</tbody>
+</table>
+<p>Sessions save parameter values rather than style names, so saved mixes load and sound identical in future versions.</p>
+<h1 id="controls">Controls</h1>
+<h2 id="main-and-macros">Main and macros</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Control</th>
+<th>What it does</th>
+<th>Range</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Input</strong></td>
+<td>Drives the master into the limiter. More input gives more loudness and more limiting.</td>
+<td>0 to 24 dB</td>
+<td>0 dB</td>
+</tr>
+<tr class="even">
+<td><strong>Ceiling</strong></td>
+<td>The highest level the output can ever reach. Guaranteed (0 overs on Keel’s torture corpus).</td>
+<td>−12 to 0 dB</td>
+<td>−1 dB</td>
+</tr>
+<tr class="odd">
+<td><strong>True Peak</strong></td>
+<td>Also keeps peaks between samples under the ceiling, as converters and codecs see them.</td>
+<td>Off / On</td>
+<td>On</td>
+</tr>
+<tr class="even">
+<td><strong>True Peak Detection</strong></td>
+<td>How finely inter-sample peaks are detected. 8× is accurate to about 0.2 dB; 16× is finer.</td>
+<td>4× + margin, 8×, 16×</td>
+<td>8×</td>
+</tr>
+<tr class="odd">
+<td><strong>Tight</strong></td>
+<td>With True Peak on, bounds each grid interval with a proven cubic bound instead of aiming the whole grid margin low, so true peaks land within about 0.01 dB of the ceiling at 8× with 0 overs.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+<tr class="even">
+<td><strong>Fine Peaks</strong></td>
+<td>Also reads the crest between samples in the fast stage, stopping gain wobble on steady high frequencies. No extra latency.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+<tr class="odd">
+<td><strong>Oversampling</strong></td>
+<td>Runs the clipper and fast stage at a higher rate for cleaner peaks and less aliasing, at higher latency.</td>
+<td>Off, 2×, 4×, 8×, 16×, 32×</td>
+<td>4×</td>
+</tr>
+<tr class="even">
+<td><strong>DC Filter</strong></td>
+<td>Second-order Butterworth high-pass at 5 Hz before limiting so DC offset doesn’t push one polarity harder into the ceiling. Leaves 20 Hz and up within 0.02 dB; no latency.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+<tr class="odd">
+<td><strong>Punch / Density</strong></td>
+<td>Macro: left lets hits stand out (shorter attack, slower release, less ride); right keeps level up between hits (longer attack, faster release, more ride and release adapt).</td>
+<td>−100 to +100 %</td>
+<td>0 %</td>
+</tr>
+<tr class="even">
+<td><strong>Low-end Stability</strong></td>
+<td>Macro: up keeps bass steady, clean and centred (more low-end hold and low-band link, less bass detection); down lets bass push the limiter.</td>
+<td>−100 to +100 %</td>
+<td>0 %</td>
+</tr>
+<tr class="odd">
+<td><strong>Edge</strong></td>
+<td>Macro: up hands more peaks to a harder clipper for a brighter, forward edge; down is smoother.</td>
+<td>−100 to +100 %</td>
+<td>0 %</td>
+</tr>
+</tbody>
+</table>
+<h2 id="timing-and-clipper-advanced">Timing and clipper (Advanced)</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Control</th>
+<th>What it does</th>
+<th>Range</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Lookahead</strong></td>
+<td>How far ahead the fast stage sees peaks, and most of the latency. Shorter cuts latency by the difference; an attack longer than Lookahead is shortened to fit.</td>
+<td>0.1 to 5 ms</td>
+<td>5 ms</td>
+</tr>
+<tr class="even">
+<td><strong>Attack</strong></td>
+<td>How gently the gain moves into a peak. Longer is smoother; shorter keeps hits sharper.</td>
+<td>0.05 to 5 ms</td>
+<td>1.5 ms</td>
+</tr>
+<tr class="odd">
+<td><strong>Hold</strong></td>
+<td>Keeps the gain down briefly after a peak before releasing. Steadies dense material.</td>
+<td>0 to 100 ms</td>
+<td>0 ms</td>
+</tr>
+<tr class="even">
+<td><strong>Release</strong></td>
+<td>How fast the gain recovers after a peak. Faster is louder and denser; slower is more open.</td>
+<td>1 to 1000 ms</td>
+<td>50 ms</td>
+</tr>
+<tr class="odd">
+<td><strong>Release Adapt</strong></td>
+<td>How much long, deep limiting slows the release so sustained passages don’t pump.</td>
+<td>0 to 100 %</td>
+<td>50 %</td>
+</tr>
+<tr class="even">
+<td><strong>Ride</strong></td>
+<td>Share of the work taken by a slow, gentle gain ride before the peak stage. Adds no latency.</td>
+<td>0 to 100 %</td>
+<td>0 %</td>
+</tr>
+<tr class="odd">
+<td><strong>Clip Balance</strong></td>
+<td>How much of the peak reduction an anti-aliased clipper takes before the fast peak stage.</td>
+<td>0 to 100 %</td>
+<td>0 %</td>
+</tr>
+<tr class="even">
+<td><strong>Clip Knee</strong></td>
+<td>How gently the clipper bends into its threshold (0 % hard, 100 % softest).</td>
+<td>0 to 100 %</td>
+<td>30 %</td>
+</tr>
+<tr class="odd">
+<td><strong>Exact Clip</strong></td>
+<td>Evaluates the clipper’s second-order anti-aliasing in closed form at every oversampling factor, cutting aliasing by up to 25 dB at 8× and 16×.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+</tbody>
+</table>
+<h2 id="low-end-detection-and-stereo-advanced">Low end, detection and stereo (Advanced)</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Control</th>
+<th>What it does</th>
+<th>Range</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Low-end Hold</strong></td>
+<td>Holds the gain across a bass cycle when bass dominates so the limiter doesn’t waveshape low frequencies.</td>
+<td>0 to 100 %</td>
+<td>100 %</td>
+</tr>
+<tr class="even">
+<td><strong>Low-band Link</strong></td>
+<td>Pulls stereo link back towards 100 % when bass is present so the low end stays centred.</td>
+<td>0 to 100 %</td>
+<td>100 %</td>
+</tr>
+<tr class="odd">
+<td><strong>Low / Mid / High Detection</strong></td>
+<td>Weights how strongly each frequency region drives the slow ride. Detection only: gain remains wideband (never an EQ).</td>
+<td>−12 to +12 dB</td>
+<td>0 dB</td>
+</tr>
+<tr class="even">
+<td><strong>Stereo Link</strong></td>
+<td>100 % moves both channels together; lower lets each channel limit peaks more independently.</td>
+<td>0 to 100 %</td>
+<td>100 %</td>
+</tr>
+<tr class="odd">
+<td><strong>Steady Link</strong></td>
+<td>Below 100 % Stereo Link, shares only the slow (0.25 s average) part of the gain so a louder channel doesn’t pull the stereo image while short peaks stay in their own channel.</td>
+<td>0 to 100 %</td>
+<td>0 %</td>
+</tr>
+<tr class="even">
+<td><strong>M/S Link</strong></td>
+<td>How much the side signal counts in the slow ride’s loudness detection.</td>
+<td>0 to 100 %</td>
+<td>100 %</td>
+</tr>
+</tbody>
+</table>
+<h2 id="external-key-advanced">External key (Advanced)</h2>
+<p>Keel has an optional side-chain input bus (off, mono or stereo, routed in your host).</p>
+<table>
+<thead>
+<tr class="header">
+<th>Control</th>
+<th>What it does</th>
+<th>Range</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Key Input</strong></td>
+<td>Also listens to the side-chain signal and turns the master down when the key goes over the ceiling. The key only adds reduction, so the ceiling holds for any key. Reads <strong>KEY: NONE ROUTED</strong> if on with no side-chain connected.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+<tr class="even">
+<td><strong>Key Gain</strong></td>
+<td>Scales the key before detection. Higher makes the key pull the master down sooner.</td>
+<td>−24 to +24 dB</td>
+<td>0 dB</td>
+</tr>
+<tr class="odd">
+<td><strong>Key Low End</strong></td>
+<td>With a key routed, times Low-end Hold and Low-band Link from the key’s bass instead of this track’s so two instances keyed by the same mix hold alike.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+</tbody>
+</table>
+<h2 id="dither">Dither</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Control</th>
+<th>What it does</th>
+<th>Range</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Dither</strong></td>
+<td>TPDF dither to a target word length at the very end of the chain. Use once, last.</td>
+<td>Off, 24-bit, 20-bit, 16-bit</td>
+<td>Off</td>
+</tr>
+<tr class="even">
+<td><strong>Shaped</strong></td>
+<td>Enables noise shaping when Dither is on, moving dither hiss away from the most sensitive hearing frequencies.</td>
+<td>Off / On</td>
+<td>Off</td>
+</tr>
+<tr class="odd">
+<td><strong>Noise Shape</strong></td>
+<td><strong>Gentle</strong> (first-order tilt) or <strong>Hearing</strong> (9th-order filter fitted to the threshold of hearing per sample rate, about 4.6 dB quieter by ITU-R 468 at 44.1 kHz).</td>
+<td>Gentle, Hearing</td>
+<td>Gentle</td>
+</tr>
+</tbody>
+</table>
+<p>With Dither on, Keel leaves just enough room under the ceiling (0.002 dB at 16-bit, or 0.006 dB with Hearing) so the dithered output still never crosses the ceiling.</p>
+<h1 id="listening">Listening</h1>
+<p>Switching listening modes crossfades cleanly over about 10 ms. <strong>Output</strong> mode is bit-identical to the master.</p>
+<ul>
+<li><strong>Output</strong>: the limited master.</li>
+<li><strong>Compare</strong>: plays the dry input, delayed by Keel’s exact latency so it lines up sample-for-sample, level-matched to the master’s short-term BS.1770 loudness. Use it to judge the sound of limiting without being fooled by loudness.</li>
+<li><strong>Delta</strong>: plays <code>input × input gain − output</code> — only what the limiter took away. Silent when no limiting occurs.</li>
+<li><strong>Streaming Preview</strong>: turns louder masters down to the chosen target (<strong>−14 LUFS</strong>, <strong>−16 LUFS</strong>, or <strong>Custom</strong> from −24 to −6 LUFS) and turns quieter masters up only as far as −1 dBTP allows, so you hear how streaming normalisation treats the track. The meters always show the real master.</li>
+</ul>
+<h1 id="aim">Aim</h1>
+<p><strong>Aim</strong> automatically moves <strong>Input</strong> until the master’s integrated loudness reaches <strong>Aim Target</strong> (−24 to −6 LUFS, default −14 LUFS), then holds.</p>
+<ul>
+<li>Press <strong>Reset</strong> on the meters, switch <strong>Aim</strong> on, and play the song from start to finish.</li>
+<li>Aim learns what the limiter does to loudness per drive level and solves over everything heard so far, so one play of a song is enough for the final Input setting to bounce within about 0.3 LU of the target.</li>
+<li>Aim moves only <strong>Input</strong> (recorded as normal host automation); it never changes Ceiling or any other control, and stops at 0 or 24 dB if the target is out of reach.</li>
+</ul>
+<h1 id="meters-cost-and-delivery-check">Meters, cost and delivery check</h1>
+<p>All loudness meters follow ITU-R BS.1770-5 and EBU R 128 (checked against EBU Tech 3341 and 3342). <strong>Integrated</strong> loudness runs over the whole session since <strong>Reset</strong> (no 5-minute window cutoff).</p>
+<p>Beside the meters, <strong>What limiting costs</strong> shows two meter-only readouts:</p>
+<ul>
+<li><strong>Gained</strong>: short-term loudness out minus in (LU).</li>
+<li><strong>Distortion</strong>: what a fixed gain per 100 ms cannot explain (gain movement, clipping, safety limiting, dither), measured against the latency-aligned input over the last 400 ms, plus <strong>Overall</strong> since Reset.</li>
+</ul>
+<p>Under the meters, <strong>Delivery Check</strong> compares your integrated loudness and true peak against a standard and shows a one-line pass/fail verdict (with the miss in LU and dB). It never changes the audio.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Spec</th>
+<th>Integrated target</th>
+<th>True-peak limit</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>EBU R 128</strong></td>
+<td>−23 LUFS ±1 LU</td>
+<td>−1 dBTP</td>
+</tr>
+<tr class="even">
+<td><strong>ATSC A/85</strong></td>
+<td>−24 LKFS ±2 LU</td>
+<td>−2 dBTP</td>
+</tr>
+<tr class="odd">
+<td><strong>A/85 streaming</strong></td>
+<td>−27 to −23 LKFS</td>
+<td>−2 dBTP</td>
+</tr>
+<tr class="even">
+<td><strong>Spotify</strong></td>
+<td>any</td>
+<td>−1 dBTP (−2 dBTP above −14 LUFS)</td>
+</tr>
+<tr class="odd">
+<td><strong>ARIB TR-B32</strong></td>
+<td>−24 LKFS ±1 LU</td>
+<td>−1 dBTP</td>
+</tr>
+<tr class="even">
+<td><strong>Custom</strong></td>
+<td>−36 to −6 LUFS, ±0 to 5 LU</td>
+<td>−9 to 0 dBTP</td>
+</tr>
+</tbody>
+</table>
+<h1 id="latency-and-measurements">Latency and measurements</h1>
+<p>Keel displays its exact latency in samples and milliseconds in the top bar; what is shown is exactly what is reported to your host and verified by tests in every mode.</p>
+<p>At default settings (Clear, 4× oversampling, True Peak 8×, Lookahead 5 ms, 44.1 kHz), latency is <strong>442 samples (10.02 ms)</strong>. Shortening <strong>Lookahead</strong> to 1.5 ms reduces it to <strong>287 samples (6.51 ms)</strong>.</p>
+<p>Keel regenerates a full measurement report (<code>docs/measurements/report.md</code>) on every CI build — covering ceiling overs, latency, null tests, THD+N, intermodulation, clipper aliasing, meter compliance, dither noise floors, Aim accuracy, and objective perceptual scores (ViSQOL).</p>
+<h1 id="reporting-bugs">Reporting bugs</h1>
+<p>This is a beta. If something sounds, looks or behaves wrong, please tell us and include:</p>
+<ul>
+<li>Your host (DAW) and its version, plus the format you loaded (VST3, Audio Unit, CLAP or Standalone).</li>
+<li>Your macOS or Windows version and CPU (Apple Silicon, Intel, etc.).</li>
+<li>The Keel build number (from the installer filename) and what you were doing when it happened.</li>
+<li>If it is an audio issue, the style or settings used (or a short bounced clip showing the problem).</li>
+</ul>
+</body>
+</html>

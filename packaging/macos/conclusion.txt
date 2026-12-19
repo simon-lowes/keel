@@ -2,4 +2,4 @@ Keel is installed.
 
 Rescan plug-ins in your host if it doesn't appear. Logic Pro finds it under Audio Units > Keel.
 
-Third-party licences are in /Library/Application Support/Keel (in the Finder, choose Go > Go to Folder and paste that path).
+The user guide and third-party licences are in /Library/Application Support/Keel (in the Finder, choose Go > Go to Folder and paste that path). It covers every control and meter, and how to report a bug.
