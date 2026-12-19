@@ -210,12 +210,12 @@ int LimiterChain::getLatencySamples() const noexcept
     return latencyFor (settings);
 }
 
-void LimiterChain::process (float* const* channels, int numChannels, int numSamples) noexcept
+void LimiterChain::process (float* const* channels, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING
 {
     process (channels, numChannels, numSamples, nullptr, 0);
 }
 
-void LimiterChain::process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept
+void LimiterChain::process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept KEEL_NONBLOCKING
 {
     const int used = std::min (numChannels, channelCount);
     float* pointers[16];

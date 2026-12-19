@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Realtime.h"
+
 #include <array>
 
 namespace keel
@@ -77,7 +79,7 @@ public:
         the Input gain), the master's, the input's integrated loudness (before the
         gain), all in LUFS (anything below -70 counts as silence), and the Input
         gain in effect, in dB. Returns the Input gain to use from now on, in dB. */
-    double hop (double inputMomentary, double outputMomentary, double inputIntegrated, double appliedGainDb) noexcept;
+    double hop (double inputMomentary, double outputMomentary, double inputIntegrated, double appliedGainDb) noexcept KEEL_NONBLOCKING;
 
     /** The gain asked for (dB); appliedGainDb until the first step. */
     double getGainDb() const noexcept { return requested; }

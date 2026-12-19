@@ -135,7 +135,7 @@ double LoudnessAim::predict (double gainDb) const noexcept
     return hops > 0.0 ? lufs (total / hops) : -std::numeric_limits<double>::infinity();
 }
 
-double LoudnessAim::hop (double inputMomentary, double outputMomentary, double inputIntegrated, double appliedGainDb) noexcept
+double LoudnessAim::hop (double inputMomentary, double outputMomentary, double inputIntegrated, double appliedGainDb) noexcept KEEL_NONBLOCKING
 {
     if (! started)
     {

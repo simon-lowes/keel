@@ -16,11 +16,18 @@ option(KEEL_BUILD_TESTS "Build the unit tests" ON)
 option(KEEL_BUILD_PLUGIN "Build the plug-in (needs JUCE); OFF builds and tests the engine alone" ON)
 option(KEEL_BUILD_CLAP "Build the CLAP format" ON)
 
-# Sanitizer builds, e.g. -DKEEL_SANITIZE=address,undefined (GCC and Clang).
+# Sanitizer builds, e.g. -DKEEL_SANITIZE=address,undefined or realtime (Clang 20+).
 set(KEEL_SANITIZE "" CACHE STRING "Sanitizers to build with, as -fsanitize takes them")
 if(KEEL_SANITIZE)
     add_compile_options(-fsanitize=${KEEL_SANITIZE} -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${KEEL_SANITIZE})
+
+    # KEEL_NONBLOCKING also asks Clang to check at compile time that everything called
+    # is marked too, which JUCE and the standard library are not; the sanitizer checks
+    # what actually runs instead.
+    if(KEEL_SANITIZE MATCHES "realtime")
+        add_compile_options(-Wno-function-effects)
+    endif()
 endif()
 
 # Debug builds report JUCE's assertions through juce::Logger, so the plug-in tests can

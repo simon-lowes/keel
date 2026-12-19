@@ -3,6 +3,7 @@
 #include "DcFilter.h"
 #include "DistortionMeter.h"
 #include "LoudnessMeter.h"
+#include "Realtime.h"
 
 #include <vector>
 
@@ -60,10 +61,10 @@ public:
     /** Clears integrated loudness, range and peaks on both meters, and the overall distortion reading. */
     void resetIntegrated() noexcept;
 
-    void captureDry (const float* const* input, int numChannels, int numSamples) noexcept;
+    void captureDry (const float* const* input, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING;
 
     /** `delaySamples` is the processing's latency; it must not exceed prepare()'s maximum. */
-    void render (float* const* wet, int numChannels, int numSamples, int delaySamples, const Settings&) noexcept;
+    void render (float* const* wet, int numChannels, int numSamples, int delaySamples, const Settings&) noexcept KEEL_NONBLOCKING;
 
     const LoudnessMeter& getInputMeter() const noexcept { return inputMeter; }
     const LoudnessMeter& getOutputMeter() const noexcept { return outputMeter; }
