@@ -80,6 +80,9 @@ namespace keel
         /** One-line explanations, by parameter ID (also used for the help bar). */
         static juce::String explanationFor (const juce::String& parameterId);
 
+        /** Version and build string shown in the bottom-right corner. */
+        static juce::String buildLabel();
+
     private:
         void timerCallback() override;
         Knob& addKnob (const char* id, const juce::String& name, bool advanced);

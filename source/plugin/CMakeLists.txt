@@ -9,6 +9,17 @@ set(KEEL_BUILD_NUMBER "$ENV{GITHUB_RUN_NUMBER}" CACHE STRING "Build number (CI r
 if(NOT KEEL_BUILD_NUMBER MATCHES "^[0-9]*$")
     message(FATAL_ERROR "KEEL_BUILD_NUMBER must be a whole number, not ${KEEL_BUILD_NUMBER}")
 endif()
+set(KEEL_COMMIT "unknown")
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
+                    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                    OUTPUT_VARIABLE gitCommit OUTPUT_STRIP_TRAILING_WHITESPACE
+                    RESULT_VARIABLE gitResult ERROR_QUIET)
+    if(gitResult EQUAL 0 AND gitCommit MATCHES "^[0-9a-f]+$")
+        set(KEEL_COMMIT "${gitCommit}")
+    endif()
+endif()
 if(KEEL_BUILD_NUMBER)
     set(keelBundleVersion BUILD_VERSION "${KEEL_BUILD_NUMBER}")
 endif()
@@ -32,6 +43,10 @@ juce_add_plugin(Keel
     AU_MAIN_TYPE kAudioUnitType_Effect
     ${keelBundleVersion}
     COPY_PLUGIN_AFTER_BUILD FALSE)
+
+# Only the editor's bottom-right build label needs these, so a new commit recompiles one file.
+set_source_files_properties(PluginEditor.cpp PROPERTIES COMPILE_DEFINITIONS
+    "KEEL_VERSION=\"${PROJECT_VERSION}\";KEEL_BUILD_NUMBER=\"${KEEL_BUILD_NUMBER}\";KEEL_COMMIT=\"${KEEL_COMMIT}\"")
 
 target_sources(Keel PRIVATE
     LookAndFeel.cpp

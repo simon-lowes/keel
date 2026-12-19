@@ -2,12 +2,15 @@
 #include "Parameters.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "Styles.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <atomic>
 #include <cmath>
 #include <numbers>
+#include <thread>
 
 using Catch::Matchers::WithinAbs;
 
@@ -1168,4 +1171,127 @@ TEST_CASE ("Every parameter's text conversion round-trips consistently", "[plugi
         const float v1 = param->getValueForText (text1);
         CHECK (param->getText (v1, 256) == text1);
     }
+}
+
+TEST_CASE ("Visible controls in the editor do not overlap and build label is shown", "[plugin][editor]")
+{
+    CHECK (keel::KeelEditor::buildLabel().startsWith ("v"));
+
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+
+    auto checkNoOverlaps = [&]
+    {
+        std::vector<std::pair<juce::String, juce::Rectangle<int>>> boxes;
+        for (auto* param : processor.getParameters())
+            if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (param))
+                if (auto* c = editor.controlFor (withId->getParameterID()); c != nullptr && c->isVisible())
+                    boxes.emplace_back (withId->getParameterID(), c->getBounds());
+
+        for (std::size_t i = 0; i < boxes.size(); ++i)
+            for (std::size_t j = i + 1; j < boxes.size(); ++j)
+            {
+                INFO (boxes[i].first.toStdString() << " vs " << boxes[j].first.toStdString());
+                CHECK_FALSE (boxes[i].second.intersects (boxes[j].second));
+            }
+    };
+
+    editor.refresh();
+    checkNoOverlaps();
+
+    // Open Advanced, Custom Streaming Preview and Custom Delivery Check too.
+    set (processor, keel::ids::preview, 3.0f);
+    set (processor, keel::ids::deliveryCheck, static_cast<float> (keel::delivery::specs.size() + 1));
+    editor.setAdvancedVisible (true);
+    editor.refresh();
+    checkNoOverlaps();
+}
+
+TEST_CASE ("Concurrent audio processing and parameter/UI traffic stays race-free", "[plugin][thread]")
+{
+    keel::KeelProcessor processor;
+    auto layouts = processor.getBusesLayout();
+    layouts.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+    REQUIRE (processor.setBusesLayout (layouts));
+    processor.prepareToPlay (rate, 256);
+
+    std::atomic<bool> stop { false };
+    std::atomic<bool> audioOk { true };
+
+    std::thread audio ([&]
+    {
+        juce::AudioBuffer<float> buffer (4, 256);
+        juce::MidiBuffer midi;
+        juce::Random rng (77);
+        for (int block = 0; block < 300; ++block)
+        {
+            for (int ch = 0; ch < 4; ++ch)
+                for (int i = 0; i < 256; ++i)
+                    buffer.setSample (ch, i, 0.8f * (rng.nextFloat() * 2.0f - 1.0f));
+
+            processor.processBlock (buffer, midi);
+
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float* out = buffer.getReadPointer (ch);
+                for (int i = 0; i < 256; ++i)
+                    if (! std::isfinite (out[i]))
+                        audioOk.store (false, std::memory_order_relaxed);
+            }
+        }
+        stop.store (true, std::memory_order_release);
+    });
+
+    // Concurrently exercise every cross-thread path a host or editor can call while audio runs.
+    const auto& allStyles = keel::styles();
+    int step = 0;
+    while (! stop.load (std::memory_order_acquire))
+    {
+        const int s = step++;
+        set (processor, keel::ids::input, static_cast<float> ((s * 3) % 18));
+        set (processor, keel::ids::ceiling, -1.0f - static_cast<float> (s % 4) * 0.5f);
+        set (processor, keel::ids::oversampling, static_cast<float> (s % 4)); // Off..8x
+        set (processor, keel::ids::truePeak, (s % 2) ? 1.0f : 0.0f);
+        set (processor, keel::ids::tightTruePeak, (s % 3 == 0) ? 1.0f : 0.0f);
+        set (processor, keel::ids::finePeaks, (s % 2) ? 0.0f : 1.0f);
+        set (processor, keel::ids::dcFilter, (s % 5 == 0) ? 1.0f : 0.0f);
+        set (processor, keel::ids::lookahead, 0.5f + static_cast<float> (s % 5));
+        set (processor, keel::ids::exactClip, (s % 2) ? 1.0f : 0.0f);
+        set (processor, keel::ids::keyInput, (s % 2) ? 1.0f : 0.0f);
+        set (processor, keel::ids::keyLowEnd, (s % 3 == 0) ? 1.0f : 0.0f);
+        set (processor, keel::ids::steadyLink, static_cast<float> ((s % 5) * 25));
+        set (processor, keel::ids::listen, static_cast<float> (s % 3));
+        set (processor, keel::ids::preview, static_cast<float> (s % 4));
+        set (processor, keel::ids::dither, static_cast<float> (s % 4));
+        set (processor, keel::ids::ditherShaping, (s % 2) ? 1.0f : 0.0f);
+        set (processor, keel::ids::ditherShape, static_cast<float> (s % 2));
+        set (processor, keel::ids::aim, (s % 4 == 0) ? 1.0f : 0.0f);
+        if (s % 7 == 0)
+            keel::applyStyle (allStyles[static_cast<std::size_t> (s) % allStyles.size()], processor.parameters);
+        if (s % 11 == 0)
+            processor.resetMeters();
+
+        processor.applyAim();
+        (void) processor.baseSettings();
+        (void) processor.effectiveSettings();
+        (void) processor.currentLatency();
+        (void) processor.meters.momentary.load();
+        (void) processor.meters.shortTerm.load();
+        (void) processor.meters.integrated.load();
+        (void) processor.meters.truePeak.load();
+        (void) processor.meters.distortion.load();
+        (void) processor.meters.takeGainReductionPeak();
+        (void) processor.aimState.load();
+        (void) processor.keyConnected.load();
+
+        if (s % 13 == 0)
+        {
+            juce::MemoryBlock state;
+            processor.getStateInformation (state);
+            CHECK (state.getSize() > 0);
+        }
+    }
+
+    audio.join();
+    CHECK (audioOk.load());
 }
