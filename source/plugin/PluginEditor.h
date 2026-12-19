@@ -89,6 +89,7 @@ namespace keel
         void addCombo (juce::ComboBox&, const char* id, std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>&);
         void setListenMode (int mode);
         void updateEffectiveMarkers();
+        void updateInactiveControls();
         void updateStyleBox();
         void layoutKnobRow (juce::Rectangle<int> area, const std::vector<juce::String>& ids);
 

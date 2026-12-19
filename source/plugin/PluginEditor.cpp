@@ -11,6 +11,20 @@ namespace keel
     {
         const juce::String defaultHelp = "Point at any control to see what it does.";
         constexpr float truePeakWarningDb = -0.95f;
+        constexpr float inactiveAlpha = 0.45f;
+
+        void setDimmed (juce::Component& component, bool dim)
+        {
+            const float target = dim ? inactiveAlpha : 1.0f;
+            if (std::abs (component.getAlpha() - target) > 0.01f)
+                component.setAlpha (target);
+        }
+
+        void setDoubleClickDefault (juce::Slider& slider, juce::AudioProcessorValueTreeState& parameters, const char* id)
+        {
+            if (auto* parameter = parameters.getParameter (id))
+                slider.setDoubleClickReturnValue (true, static_cast<double> (parameter->convertFrom0to1 (parameter->getDefaultValue())));
+        }
 
         juce::String formatDb (float value, const char* unit)
         {
@@ -237,6 +251,7 @@ namespace keel
         aimTarget.setColour (juce::Slider::textBoxOutlineColourId, colours::outline);
         aimTarget.setColour (juce::Slider::textBoxTextColourId, colours::text);
         aimTargetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.parameters, ids::aimTarget, aimTarget);
+        setDoubleClickDefault (aimTarget, processor.parameters, ids::aimTarget);
         aimTarget.textFromValueFunction = [] (double v) { return juce::String (v, 1) + " LUFS"; };
         aimTarget.valueFromTextFunction = [] (const juce::String& t) { return t.retainCharacters ("-0123456789.").getDoubleValue(); };
         aimTarget.updateText();
@@ -264,6 +279,7 @@ namespace keel
                 slider.setColour (juce::Slider::textBoxOutlineColourId, colours::outline);
                 slider.setColour (juce::Slider::textBoxTextColourId, colours::text);
                 customDeliveryAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.parameters, customIds[i], slider);
+                setDoubleClickDefault (slider, processor.parameters, customIds[i]);
                 const juce::String prefix = i == 1 ? juce::String (juce::CharPointer_UTF8 ("\xc2\xb1")) : juce::String();
                 const juce::String unit = i == 0 ? " LUFS" : (i == 1 ? " LU" : " dBTP");
                 slider.textFromValueFunction = [prefix, unit] (double v) { return prefix + juce::String (v, 1) + unit; };
@@ -301,6 +317,7 @@ namespace keel
         addChildComponent (previewTarget);
         previewTarget.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
         previewTargetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.parameters, ids::previewTarget, previewTarget);
+        setDoubleClickDefault (previewTarget, processor.parameters, ids::previewTarget);
         previewTarget.getProperties().set (helpProperty, explanationFor (ids::previewTarget));
         controls[ids::previewTarget] = &previewTarget;
 
@@ -365,6 +382,7 @@ namespace keel
         k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 18);
         k.slider.getProperties().set (helpProperty, explanationFor (id));
         k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.parameters, id, k.slider);
+        setDoubleClickDefault (k.slider, processor.parameters, id);
 
         // Readable values with their unit: 1.50 ms, 49.9 ms, 120 ms, -1.00 dB.
         auto* parameter = processor.parameters.getParameter (id);
@@ -507,6 +525,32 @@ namespace keel
         }
     }
 
+    void KeelEditor::updateInactiveControls()
+    {
+        const bool tpOn = processor.parameters.getRawParameterValue (ids::truePeak)->load() > 0.5f;
+        setDimmed (truePeakGrid, ! tpOn);
+        setDimmed (tightTruePeak, ! tpOn);
+
+        const bool ditherOn = juce::roundToInt (processor.parameters.getRawParameterValue (ids::dither)->load()) > 0;
+        const bool shapedOn = processor.parameters.getRawParameterValue (ids::ditherShaping)->load() > 0.5f;
+        setDimmed (ditherShaping, ! ditherOn);
+        setDimmed (ditherShape, ! (ditherOn && shapedOn));
+
+        const bool aimOn = processor.parameters.getRawParameterValue (ids::aim)->load() > 0.5f;
+        setDimmed (aimTarget, ! aimOn);
+
+        const bool keyOn = processor.parameters.getRawParameterValue (ids::keyInput)->load() > 0.5f;
+        setDimmed (knobs[ids::keyGain]->slider, ! keyOn);
+        setDimmed (knobs[ids::keyGain]->label, ! keyOn);
+        setDimmed (keyLowEnd, ! keyOn);
+
+        const bool unlinked = processor.parameters.getRawParameterValue (ids::stereoLink)->load() < 99.5f;
+        setDimmed (knobs[ids::steadyLink]->slider, ! unlinked);
+        setDimmed (knobs[ids::steadyLink]->label, ! unlinked);
+        setDimmed (knobs[ids::lowBandLink]->slider, ! unlinked);
+        setDimmed (knobs[ids::lowBandLink]->label, ! unlinked);
+    }
+
     void KeelEditor::updateStyleBox()
     {
         const auto name = matchingStyle (processor.parameters);
@@ -595,6 +639,7 @@ namespace keel
         }
 
         updateEffectiveMarkers();
+        updateInactiveControls();
         updateStyleBox();
         repaint (readoutArea);
     }
@@ -617,6 +662,8 @@ namespace keel
             text += "  build " + build;
         if (commit.isNotEmpty() && commit != "unknown")
             text += " (" + commit + ")";
+        if constexpr (sizeof (void*) == 4)
+            text += "  32-bit";
         return text;
     }
 
@@ -643,7 +690,7 @@ namespace keel
         g.drawText ("TRUE-PEAK GRID", truePeakGrid.getX(), truePeakGrid.getY() - 14, truePeakGrid.getWidth(), 13, juce::Justification::centredLeft);
 
         g.setFont (juce::FontOptions (11.5f));
-        g.drawText (buildLabel(), getWidth() - 196, getHeight() - 28, 184, 26, juce::Justification::centredRight);
+        g.drawText (buildLabel(), getWidth() - 242, getHeight() - 28, 230, 26, juce::Justification::centredRight);
 
         // Readouts: always the real master, whatever is being listened to. Two columns of five.
         const auto& m = processor.meters;
@@ -781,6 +828,6 @@ namespace keel
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::steadyLink, ids::msLink, ids::keyGain });
 
-        help.setBounds (12, getHeight() - 28, getWidth() - 216, 26);
+        help.setBounds (12, getHeight() - 28, getWidth() - 262, 26);
     }
 } // namespace keel

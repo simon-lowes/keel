@@ -35,6 +35,7 @@ juce_add_plugin(Keel
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     # macOS gives the standalone app no audio input without a reason string;
     # plug-ins use their host's permission.
     MICROPHONE_PERMISSION_ENABLED TRUE
