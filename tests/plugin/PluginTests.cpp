@@ -1207,6 +1207,66 @@ TEST_CASE ("Visible controls in the editor do not overlap and build label is sho
     checkNoOverlaps();
 }
 
+TEST_CASE ("Sliders reset to parameter defaults on double-click and inactive controls dim", "[plugin][editor]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+    editor.setAdvancedVisible (true);
+    editor.refresh();
+
+    int sliderCount = 0;
+    for (auto* param : processor.getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param))
+            if (auto* slider = dynamic_cast<juce::Slider*> (editor.controlFor (ranged->getParameterID())))
+            {
+                ++sliderCount;
+                INFO ("slider: " << ranged->getParameterID().toStdString());
+                CHECK (slider->isDoubleClickReturnEnabled());
+                const double expected = static_cast<double> (ranged->convertFrom0to1 (ranged->getDefaultValue()));
+                CHECK_THAT (slider->getDoubleClickReturnValue(), WithinAbs (expected, 1.0e-4));
+            }
+    CHECK (sliderCount == 27); // 5 main/macro + 17 advanced + aimTarget + previewTarget + 3 custom delivery
+
+    auto alphaOf = [&] (const char* id) { return editor.controlFor (id)->getAlpha(); };
+
+    // Defaults: True Peak on, Dither off, Aim off, Key Input off, Stereo Link 100%.
+    CHECK (alphaOf (keel::ids::truePeakGrid) == 1.0f);
+    CHECK (alphaOf (keel::ids::tightTruePeak) == 1.0f);
+    CHECK (alphaOf (keel::ids::ditherShaping) < 0.8f);
+    CHECK (alphaOf (keel::ids::ditherShape) < 0.8f);
+    CHECK (alphaOf (keel::ids::aimTarget) < 0.8f);
+    CHECK (alphaOf (keel::ids::keyGain) < 0.8f);
+    CHECK (alphaOf (keel::ids::keyLowEnd) < 0.8f);
+    CHECK (alphaOf (keel::ids::steadyLink) < 0.8f);
+    CHECK (alphaOf (keel::ids::lowBandLink) < 0.8f);
+
+    // Dimmed controls remain enabled so hover explanations and pre-configuration keep working.
+    CHECK (editor.controlFor (keel::ids::aimTarget)->isEnabled());
+    CHECK (editor.controlFor (keel::ids::keyGain)->isEnabled());
+
+    // Flip parent controls and confirm opacity tracks active state.
+    set (processor, keel::ids::truePeak, 0.0f);
+    set (processor, keel::ids::dither, 1.0f);
+    set (processor, keel::ids::aim, 1.0f);
+    set (processor, keel::ids::keyInput, 1.0f);
+    set (processor, keel::ids::stereoLink, 50.0f);
+    editor.refresh();
+
+    CHECK (alphaOf (keel::ids::truePeakGrid) < 0.8f);
+    CHECK (alphaOf (keel::ids::tightTruePeak) < 0.8f);
+    CHECK (alphaOf (keel::ids::ditherShaping) == 1.0f);
+    CHECK (alphaOf (keel::ids::ditherShape) < 0.8f); // Shaped is still off
+    CHECK (alphaOf (keel::ids::aimTarget) == 1.0f);
+    CHECK (alphaOf (keel::ids::keyGain) == 1.0f);
+    CHECK (alphaOf (keel::ids::keyLowEnd) == 1.0f);
+    CHECK (alphaOf (keel::ids::steadyLink) == 1.0f);
+    CHECK (alphaOf (keel::ids::lowBandLink) == 1.0f);
+
+    set (processor, keel::ids::ditherShaping, 1.0f);
+    editor.refresh();
+    CHECK (alphaOf (keel::ids::ditherShape) == 1.0f);
+}
+
 TEST_CASE ("Concurrent audio processing and parameter/UI traffic stays race-free", "[plugin][thread]")
 {
     keel::KeelProcessor processor;

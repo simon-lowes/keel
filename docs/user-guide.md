@@ -87,6 +87,8 @@ Sessions save parameter values rather than style names, so saved mixes load and 
 
 ## Controls
 
+Double-click any knob or value bar to return it to its default, or click its readout to type a number directly.
+
 ### Main and macros
 
 | Control | What it does | Range | Default |
