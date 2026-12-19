@@ -3,6 +3,18 @@ if(APPLE)
     list(APPEND KEEL_FORMATS AU)
 endif()
 
+# Pro Tools is 64-bit only and runs on macOS and Windows only.
+if(KEEL_BUILD_AAX)
+    if((APPLE OR WIN32) AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+        if(KEEL_AAX_SDK)
+            juce_set_aax_sdk_path("${KEEL_AAX_SDK}")
+        endif()
+        list(APPEND KEEL_FORMATS AAX)
+    else()
+        message(STATUS "AAX is built for 64-bit macOS and Windows only; skipping it here.")
+    endif()
+endif()
+
 # CI numbers each run (GITHUB_RUN_NUMBER) so beta drops of the same version can be
 # told apart; a local build has no number.
 set(KEEL_BUILD_NUMBER "$ENV{GITHUB_RUN_NUMBER}" CACHE STRING "Build number (CI run), empty for a local build")
@@ -42,6 +54,7 @@ juce_add_plugin(Keel
     MICROPHONE_PERMISSION_TEXT "Keel processes your audio input through the limiter when run as a standalone app."
     VST3_CATEGORIES Fx Dynamics Mastering
     AU_MAIN_TYPE kAudioUnitType_Effect
+    AAX_CATEGORY AAX_ePlugInCategory_Dynamics
     ${keelBundleVersion}
     COPY_PLUGIN_AFTER_BUILD FALSE)
 

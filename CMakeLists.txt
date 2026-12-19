@@ -23,6 +23,12 @@ option(KEEL_BUILD_TESTS "Build the unit tests" ON)
 option(KEEL_BUILD_PLUGIN "Build the plug-in (needs JUCE); OFF builds and tests the engine alone" ON)
 option(KEEL_BUILD_CLAP "Build the CLAP format" ON)
 
+# AAX (Pro Tools). JUCE bundles Avid's AAX SDK, which is licensed either under GPL v3
+# (never acceptable here) or under Avid's free AAX SDK licence agreement. Leave this
+# off until that agreement is signed; see docs/aax.md.
+option(KEEL_BUILD_AAX "Build the AAX format (needs the signed Avid AAX SDK licence)" OFF)
+set(KEEL_AAX_SDK "" CACHE PATH "A downloaded AAX SDK folder to use instead of the copy bundled with JUCE")
+
 # Sanitizer builds, e.g. -DKEEL_SANITIZE=address,undefined or realtime (Clang 20+).
 set(KEEL_SANITIZE "" CACHE STRING "Sanitizers to build with, as -fsanitize takes them")
 if(KEEL_SANITIZE)
