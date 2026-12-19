@@ -127,7 +127,7 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 <p>This guide covers installation, every control and meter, and how to report a bug (see <a href="#reporting-bugs">Reporting bugs</a>).</p>
 <h1 id="installing">Installing</h1>
 <p>Keel comes as VST3, Audio Unit (macOS only), CLAP and a standalone app. There is no AAX (Pro Tools) version in this beta, and no VST2.</p>
-<p>You need macOS 11 or later (Apple Silicon or Intel), or 64-bit Windows 10 or 11.</p>
+<p>You need macOS 11 or later (Apple Silicon or Intel), Windows 10 or 11 (32-bit or 64-bit), or Linux (x64 or i686, Ubuntu 22.04 / Debian 12 or newer).</p>
 <h2 id="macos">macOS</h2>
 <ol type="1">
 <li>Open the disk image (<code>.dmg</code>), then the <code>.pkg</code> installer inside it. The installer is unsigned, so macOS won’t open it with a double-click at first:
@@ -144,7 +144,7 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 <h2 id="windows">Windows</h2>
 <p>Run the setup program (<code>.exe</code>). It is unsigned, so when Windows warns you, choose <strong>More info &gt; Run anyway</strong>. You can install everything or pick the VST3, CLAP and standalone app.</p>
 <p>If Windows instead says <strong>Smart App Control</strong> blocked it, there is no way past that for an unsigned program. Please tell us: this beta can’t install on that PC until Keel is signed.</p>
-<p>The plug-ins go in <code>C:\Program Files\Common Files\VST3</code> and <code>C:\Program Files\Common Files\CLAP</code>. The standalone app, this guide and the third-party licences go in <code>C:\Program Files\Keel</code>, with shortcuts in the Start menu.</p>
+<p>On 64-bit Windows, the installer puts both 64-bit and 32-bit plug-ins in place (<code>C:\Program Files\Common Files\VST3</code> and <code>CLAP</code>, plus <code>C:\Program Files (x86)\Common Files\VST3</code> and <code>CLAP</code> for 32-bit hosts or bridges). On 32-bit Windows, it installs the 32-bit set. The standalone app, this guide and the third-party licences go in <code>C:\Program Files\Keel</code>, with shortcuts in the Start menu.</p>
 <p>Installing a newer build over an older one replaces it cleanly. Any format you leave unticked during a reinstall is removed so hosts don’t keep loading an old copy.</p>
 <h2 id="removing-keel">Removing Keel</h2>
 <p>On Windows, use Settings &gt; Apps &gt; Keel &gt; Uninstall.</p>

@@ -36,6 +36,16 @@ jobs:
             pluginval_sha256: c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab
             pluginval_bin: pluginval.exe
             cmake_args: -G "Visual Studio 17 2022" -A x64
+          # 32-bit, for older hosts and 32-bit installs of Windows. pluginval only ships
+          # 64-bit, and a 64-bit validator can't load a 32-bit plug-in, so a 32-bit copy is
+          # built from source (GPL test tool only; never shipped).
+          - name: Windows (x86, 32-bit)
+            os: windows-2022
+            artifact: Keel-Windows-x86
+            pluginval: source
+            pluginval_bin: pluginval-build/pluginval_artefacts/Release/pluginval.exe
+            pluginval_cmake_args: -G "Visual Studio 17 2022" -A Win32
+            cmake_args: -G "Visual Studio 17 2022" -A Win32
           # Built on Debian 12, not Ubuntu 24.04: a binary needs the C and C++ runtimes of
           # the system it was built on or newer, and 24.04's (glibc 2.38) would shut out
           # Ubuntu 22.04, Debian 12 and Mint 21. check-glibc.sh holds it there.
@@ -61,7 +71,7 @@ jobs:
           BASE=""
           if [ "$(id -u)" = 0 ]; then
             SUDO=""
-            BASE="build-essential cmake git python3 python3-venv ca-certificates curl pkg-config file xauth"
+            BASE="build-essential cmake git python3 ca-certificates curl pkg-config file xauth"
           fi
           $SUDO apt-get update
           $SUDO apt-get install -y --no-install-recommends $BASE ninja-build libasound2-dev \
@@ -79,7 +89,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/_deps
-          key: deps-${{ matrix.container || matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ matrix.artifact }}-${{ matrix.container || matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
 
       - name: Configure
         shell: bash
@@ -104,25 +114,6 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
-      - name: Measurement report
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          ./build/tools/measure/keel_measure measurement-report.md > /dev/null
-          # Objective perceptual scores (ViSQOL, test tool only; NOTICE.md).
-          python3 -m venv .venv-visqol
-          .venv-visqol/bin/pip install --quiet "visqol-python[accel]==3.8.0"
-          ./build/tools/measure/keel_measure --audio=visqol-pairs
-          .venv-visqol/bin/python tools/measure/visqol_section.py visqol-pairs measurement-report.md
-          cat measurement-report.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload measurement report
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: keel-measurement-report
-          path: measurement-report.md
-
       - name: Cache pluginval
         if: matrix.pluginval == 'source'
         uses: actions/cache@v6
@@ -137,7 +128,8 @@ jobs:
           [ -f "${{ matrix.pluginval_bin }}" ] && exit 0
           git clone --depth 1 --branch v1.0.4 --recurse-submodules --shallow-submodules \
             https://github.com/Tracktion/pluginval.git pluginval-src
-          python3 .github/scripts/patch-pluginval.py pluginval-src
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=python; else PY=python3; fi
+          $PY .github/scripts/patch-pluginval.py pluginval-src
           cmake -S pluginval-src -B pluginval-build ${{ matrix.pluginval_cmake_args }}
           cmake --build pluginval-build --config Release --parallel
 
@@ -178,7 +170,10 @@ jobs:
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           auval -strict -v aufx Kel1 Keel
 
+      # clap-validator (MIT) ships 64-bit only, so the 32-bit CLAP is left to pluginval's
+      # VST3 checks of the same code.
       - name: Validate CLAP (clap-validator)
+        if: matrix.pluginval != 'source' || runner.os == 'Linux'
         shell: bash
         run: |
           V=0.3.2
@@ -324,16 +319,124 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  windows-installer:
-    name: Windows installer
+  measure:
+    # Runs in parallel with the plug-in builds (JUCE-free, compiles in seconds) so the
+    # 20-minute measurement report + ViSQOL pass doesn't hold up Linux or the installers.
+    name: Measurement report
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build python3-venv
+
+      - name: Build harness
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKEEL_BUILD_PLUGIN=OFF -DKEEL_BUILD_TESTS=OFF
+          cmake --build build --target keel_measure --parallel
+
+      - name: Measurement report
+        run: |
+          ./build/tools/measure/keel_measure measurement-report.md > /dev/null
+          # Objective perceptual scores (ViSQOL, test tool only; NOTICE.md).
+          python3 -m venv .venv-visqol
+          .venv-visqol/bin/pip install --quiet "visqol-python[accel]==3.8.0"
+          ./build/tools/measure/keel_measure --audio=visqol-pairs
+          .venv-visqol/bin/python tools/measure/visqol_section.py visqol-pairs measurement-report.md
+          cat measurement-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload measurement report
+        uses: actions/upload-artifact@v7
+        with:
+          name: keel-measurement-report
+          path: measurement-report.md
+
+  linux-i686:
+    # 32-bit Linux, built inside an i386 Debian 12 container where every library JUCE
+    # needs exists in 32-bit form.
+    name: Linux (i686, 32-bit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            build-i686/_deps
+            pluginval-i686/build/pluginval_artefacts
+          key: deps-linux-i686-${{ hashFiles('cmake/Dependencies.cmake', '.github/scripts/linux-i686.sh', '.github/scripts/patch-pluginval.py') }}
+
+      - name: Build, test and validate
+        run: |
+          docker run --rm --platform linux/386 -e GITHUB_RUN_NUMBER -v "$PWD:/src" -w /src debian:bookworm \
+            bash .github/scripts/linux-i686.sh build-i686
+          sudo chown -R "$(id -u):$(id -g)" build-i686 pluginval-i686
+
+      - name: Collect plugins
+        run: |
+          mkdir -p dist
+          A=build-i686/source/plugin/Keel_artefacts/Release
+          cp -R "$A/VST3/Keel.vst3" "$A/CLAP/Keel.clap" "$A/Standalone/Keel" dist/
+          ls -la dist
+          tar czf Keel-Linux-i686.tar.gz -C dist .
+
+      - name: Upload plugins
+        uses: actions/upload-artifact@v7
+        with:
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 7 }}
+          path: Keel-Linux-i686.tar.gz
+          archive: false
+          if-no-files-found: error
+
+  windows-bundle:
+    # One download for Windows: a VST3 bundle holding both the 32-bit and 64-bit
+    # plug-in (hosts pick the one that matches them), plus both CLAPs and apps.
+    name: Windows (32 and 64-bit bundle)
     needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Keel-Windows-x64
+          path: x64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Keel-Windows-x86
+          path: x86
+
+      - name: Merge
+        run: |
+          mkdir -p dist/CLAP/64-bit dist/CLAP/32-bit
+          cp -R x64/Keel.vst3 dist/
+          cp -R x86/Keel.vst3/Contents/*-win dist/Keel.vst3/Contents/
+          cp x64/Keel.clap dist/CLAP/64-bit/
+          cp x86/Keel.clap dist/CLAP/32-bit/
+          cp x64/Keel.exe "dist/Keel.exe"
+          cp x86/Keel.exe "dist/Keel (32-bit).exe"
+          find dist -maxdepth 4 | sort
+
+      - uses: actions/upload-artifact@v7
+        with:
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 7 }}
+          name: Keel-Windows
+          path: dist
+
+  windows-installer:
+    # The beta installer for Windows, from the merged download: both builds on 64-bit
+    # Windows (for 64-bit hosts and 32-bit hosts or bridges), the 32-bit build on 32-bit Windows.
+    name: Windows installer
+    needs: windows-bundle
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
-          name: Keel-Windows-x64
+          name: Keel-Windows
           path: dist
 
       - name: Build installer
@@ -346,8 +449,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem installer
 
-      # Run the installer silently as a tester would, verify binaries and static CRT,
-      # check clean reinstall, and uninstall cleanly.
+      # Run the installer silently as a tester would, verify both 64-bit and 32-bit binaries
+      # and static CRT, check clean reinstall, and uninstall cleanly.
       - name: Install, check and uninstall
         shell: pwsh
         run: |
@@ -355,7 +458,7 @@ jobs:
           $run = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log' -Wait -PassThru
           if ($run.ExitCode -ne 0) { Get-Content install.log; exit 1 }
 
-          # PE machine header: 0x8664 for x64.
+          # PE machine header: 0x8664 for x64, 0x14c for x86.
           function Machine ($path) {
             $bytes = [System.IO.File]::ReadAllBytes($path)
             $pe = [BitConverter]::ToInt32($bytes, 0x3C)
@@ -363,9 +466,13 @@ jobs:
           }
 
           $cf64 = "${env:CommonProgramFiles}"
+          $cf32 = "${env:CommonProgramFiles(x86)}"
           $expected = @(
             @("$cf64\VST3\Keel.vst3\Contents\x86_64-win\Keel.vst3", 0x8664),
+            @("$cf64\VST3\Keel.vst3\Contents\x86-win\Keel.vst3", 0x14c),
+            @("$cf32\VST3\Keel.vst3\Contents\x86-win\Keel.vst3", 0x14c),
             @("$cf64\CLAP\Keel.clap", 0x8664),
+            @("$cf32\CLAP\Keel.clap", 0x14c),
             @("${env:ProgramFiles}\Keel\Keel.exe", 0x8664))
           foreach ($e in $expected) {
             if (-not (Test-Path $e[0])) { Write-Error "not installed: $($e[0])"; exit 1 }
@@ -385,14 +492,19 @@ jobs:
             if (-not (Test-Path "${env:ProgramFiles}\Keel\$f")) { Write-Error "not installed: $f"; exit 1 }
           }
 
+          # The 32-bit folder gets only the 32-bit build, or 64-bit hosts that scan both list Keel twice.
+          if (Test-Path "$cf32\VST3\Keel.vst3\Contents\x86_64-win") { Write-Error "64-bit build in $cf32\VST3"; exit 1 }
+
           # A reinstall replaces the bundle instead of merging into it, and takes away formats left unticked.
           $stray = "$cf64\VST3\Keel.vst3\Contents\x86_64-win\stray.txt"
           Set-Content $stray 'left by an older build'
           $run = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/COMPONENTS=vst3', '/LOG=reinstall.log' -Wait -PassThru
           if ($run.ExitCode -ne 0) { Get-Content reinstall.log; exit 1 }
           if (Test-Path $stray) { Write-Error "reinstall kept a file the build doesn't have"; exit 1 }
-          if (-not (Test-Path $expected[0][0])) { Write-Error "reinstall lost $($expected[0][0])"; exit 1 }
-          foreach ($gone in @("$cf64\CLAP\Keel.clap", "${env:ProgramFiles}\Keel\Keel.exe")) {
+          foreach ($kept in @($expected[0][0], $expected[2][0])) {
+            if (-not (Test-Path $kept)) { Write-Error "reinstall lost $kept"; exit 1 }
+          }
+          foreach ($gone in @("$cf64\CLAP\Keel.clap", "$cf32\CLAP\Keel.clap", "${env:ProgramFiles}\Keel\Keel.exe")) {
             if (Test-Path $gone) { Write-Error "unticked but still installed: $gone"; exit 1 }
           }
 

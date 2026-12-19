@@ -10,7 +10,7 @@ This guide covers installation, every control and meter, and how to report a bug
 
 Keel comes as VST3, Audio Unit (macOS only), CLAP and a standalone app. There is no AAX (Pro Tools) version in this beta, and no VST2.
 
-You need macOS 11 or later (Apple Silicon or Intel), or 64-bit Windows 10 or 11.
+You need macOS 11 or later (Apple Silicon or Intel), Windows 10 or 11 (32-bit or 64-bit), or Linux (x64 or i686, Ubuntu 22.04 / Debian 12 or newer).
 
 ### macOS
 
@@ -35,7 +35,7 @@ Run the setup program (`.exe`). It is unsigned, so when Windows warns you, choos
 
 If Windows instead says **Smart App Control** blocked it, there is no way past that for an unsigned program. Please tell us: this beta can't install on that PC until Keel is signed.
 
-The plug-ins go in `C:\Program Files\Common Files\VST3` and `C:\Program Files\Common Files\CLAP`. The standalone app, this guide and the third-party licences go in `C:\Program Files\Keel`, with shortcuts in the Start menu.
+On 64-bit Windows, the installer puts both 64-bit and 32-bit plug-ins in place (`C:\Program Files\Common Files\VST3` and `CLAP`, plus `C:\Program Files (x86)\Common Files\VST3` and `CLAP` for 32-bit hosts or bridges). On 32-bit Windows, it installs the 32-bit set. The standalone app, this guide and the third-party licences go in `C:\Program Files\Keel`, with shortcuts in the Start menu.
 
 Installing a newer build over an older one replaces it cleanly. Any format you leave unticked during a reinstall is removed so hosts don't keep loading an old copy.
 

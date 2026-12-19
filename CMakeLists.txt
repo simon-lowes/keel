@@ -12,6 +12,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# 32-bit x86 builds (Windows Win32, Linux i686) are for older hosts and bridges.
+# MSVC targets SSE2 there already; GCC and Clang default to x87 maths, which is
+# slower and rounds differently.
+if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(i.86|x86|x86_64|AMD64)$")
+    add_compile_options(-msse2 -mfpmath=sse)
+endif()
+
 option(KEEL_BUILD_TESTS "Build the unit tests" ON)
 option(KEEL_BUILD_PLUGIN "Build the plug-in (needs JUCE); OFF builds and tests the engine alone" ON)
 option(KEEL_BUILD_CLAP "Build the CLAP format" ON)
