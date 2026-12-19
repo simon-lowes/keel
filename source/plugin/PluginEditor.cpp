@@ -599,6 +599,27 @@ namespace keel
         repaint (readoutArea);
     }
 
+    juce::String KeelEditor::buildLabel()
+    {
+       #ifndef KEEL_VERSION
+        #define KEEL_VERSION "0.1.0"
+       #endif
+       #ifndef KEEL_BUILD_NUMBER
+        #define KEEL_BUILD_NUMBER ""
+       #endif
+       #ifndef KEEL_COMMIT
+        #define KEEL_COMMIT ""
+       #endif
+        juce::String text = "v" + juce::String (KEEL_VERSION);
+        const juce::String build (KEEL_BUILD_NUMBER);
+        const juce::String commit (KEEL_COMMIT);
+        if (build.isNotEmpty())
+            text += "  build " + build;
+        if (commit.isNotEmpty() && commit != "unknown")
+            text += " (" + commit + ")";
+        return text;
+    }
+
     //==============================================================================
     void KeelEditor::paint (juce::Graphics& g)
     {
@@ -617,9 +638,12 @@ namespace keel
         g.drawText ("STYLE", 16, 225, 80, 14, juce::Justification::centredLeft);
         g.drawText ("METERS", meterArea.getX(), 54, 200, 14, juce::Justification::centredLeft);
 
-        g.setFont (juce::FontOptions (12.5f));
-        g.drawText ("oversampling", oversampling.getBounds().translated (oversampling.getWidth() + 10, 0).withWidth (100), juce::Justification::centredLeft);
-        g.drawText ("true-peak grid", truePeakGrid.getBounds().translated (truePeakGrid.getWidth() + 10, 0).withWidth (100), juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        g.drawText ("OVERSAMPLING", oversampling.getX(), oversampling.getY() - 14, oversampling.getWidth(), 13, juce::Justification::centredLeft);
+        g.drawText ("TRUE-PEAK GRID", truePeakGrid.getX(), truePeakGrid.getY() - 14, truePeakGrid.getWidth(), 13, juce::Justification::centredLeft);
+
+        g.setFont (juce::FontOptions (11.5f));
+        g.drawText (buildLabel(), getWidth() - 196, getHeight() - 28, 184, 26, juce::Justification::centredRight);
 
         // Readouts: always the real master, whatever is being listened to. Two columns of five.
         const auto& m = processor.meters;
@@ -701,15 +725,15 @@ namespace keel
         layoutKnobRow ({ 16, 56, 240, 136 }, { ids::input, ids::ceiling });
         aim.setBounds (24, 194, 64, 22);
         aimTarget.setBounds (92, 194, 104, 22);
-        truePeak.setBounds (276, 70, 160, 24);
-        finePeaks.setBounds (436, 70, 100, 24);
-        oversampling.setBounds (276, 104, 150, 24);
-        dcFilter.setBounds (436, 104, 100, 24);
-        truePeakGrid.setBounds (276, 138, 150, 24);
-        tightTruePeak.setBounds (436, 138, 100, 24);
-        dither.setBounds (276, 172, 124, 24);
-        ditherShaping.setBounds (404, 172, 66, 24);
-        ditherShape.setBounds (472, 172, 74, 24);
+        truePeak.setBounds (276, 62, 150, 24);
+        finePeaks.setBounds (438, 62, 108, 24);
+        oversampling.setBounds (276, 106, 150, 24);
+        dcFilter.setBounds (438, 106, 108, 24);
+        truePeakGrid.setBounds (276, 150, 150, 24);
+        tightTruePeak.setBounds (438, 150, 108, 24);
+        dither.setBounds (276, 184, 124, 24);
+        ditherShaping.setBounds (404, 184, 66, 24);
+        ditherShape.setBounds (472, 184, 74, 24);
         style.setBounds (100, 220, 140, 24);
         styleExplanation.setBounds (248, 220, 296, 24);
         layoutKnobRow ({ 16, 254, 520, 142 }, { ids::punchDensity, ids::lowEndStability, ids::edge });
@@ -748,15 +772,15 @@ namespace keel
         groupAreas[2] = bottom.withWidth (cell * 2);
         groupAreas[3] = bottom.withTrimmedLeft (cell * 2).withWidth (cell * 6);
         groupAreas[4] = bottom.withTrimmedLeft (cell * 8);
-        keyInput.setBounds (groupAreas[4].withHeight (18).withTrimmedTop (-2));
+        keyInput.setBounds (groupAreas[4].withHeight (16));
         // Beside the CLIPPER title, at the group's right.
-        exactClip.setBounds (groupAreas[1].withHeight (18).withTrimmedTop (-2).removeFromRight (96));
+        exactClip.setBounds (groupAreas[1].withHeight (16).removeFromRight (96));
         // Beside the LOW END title, at the group's right.
-        keyLowEnd.setBounds (groupAreas[2].withHeight (18).withTrimmedTop (-2).removeFromRight (110));
+        keyLowEnd.setBounds (groupAreas[2].withHeight (16).removeFromRight (110));
 
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::steadyLink, ids::msLink, ids::keyGain });
 
-        help.setBounds (12, getHeight() - 28, getWidth() - 24, 26);
+        help.setBounds (12, getHeight() - 28, getWidth() - 216, 26);
     }
 } // namespace keel

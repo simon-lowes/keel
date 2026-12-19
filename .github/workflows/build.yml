@@ -418,6 +418,11 @@ jobs:
             sanitize: realtime
             clang: true
             ctest_args: ""
+          - name: Thread sanitizer (Linux)
+            build_type: RelWithDebInfo
+            sanitize: thread
+            clang: true
+            ctest_args: --label-regex "^thread$" --parallel 1
           - name: Address and undefined behaviour sanitizers (Linux)
             build_type: RelWithDebInfo
             sanitize: address,undefined
@@ -431,6 +436,7 @@ jobs:
 
     env:
       RTSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
       ASAN_OPTIONS: detect_leaks=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
 
