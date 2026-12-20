@@ -330,7 +330,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build python3-venv
+          sudo apt-get install -y --no-install-recommends ninja-build python3-venv ffmpeg
 
       - name: Build harness
         run: |
@@ -345,6 +345,8 @@ jobs:
           .venv-visqol/bin/pip install --quiet "visqol-python[accel]==3.8.0"
           ./build/tools/measure/keel_measure --audio=visqol-pairs
           .venv-visqol/bin/python tools/measure/visqol_section.py visqol-pairs measurement-report.md
+          # Codec headroom: lossy round trips through the FFmpeg tool (test tool only; NOTICE.md).
+          .venv-visqol/bin/python tools/measure/codec_section.py visqol-pairs measurement-report.md
           cat measurement-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload measurement report

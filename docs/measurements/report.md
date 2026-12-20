@@ -543,4 +543,30 @@ ViSQOL v3 in audio mode (visqol-python 3.8.0, Apache-2.0) scores each processed 
 | Rounded at Clear's 8 dB loudness gained | 4.53 | 4.47 | 4.69 |
 | Clear + Lookahead 1.5 ms, 8 dB over | 4.26 | 4.39 | 4.61 |
 
+## Codec headroom
+
+What survives lossy transcoding. Each processed track from the perceptual-score section above (drum loop, mix and sustained tones, 8 s at 48 kHz, ceiling −1 dB, true peak 8× unless stated) is encoded, decoded again and its true peak read on a 32× grid; the worst of the three signals is shown, in dBTP. Codecs through FFmpeg 6.1.1-3ubuntu5 (libopus, libvorbis, FFmpeg's AAC encoder, LAME), the formats streaming services transcode to, at common rates; the services' own encoders and settings may differ (FFmpeg's AAC encoder is not Apple's, and its largest rises here come from the most heavily clipped tracks). Bold is above 0 dBFS, which a fixed-point decoder would clip. Spotify asks for masters below −1 dBTP, and below −2 dBTP when louder than −14 LUFS, for this reason.
+
+| Processing | Master | Opus 128k | Vorbis 160k | Vorbis 320k | AAC 256k | MP3 320k |
+|---|---|---|---|---|---|---|
+| Hard clip at the ceiling, no limiter, 8 dB over | **2.55** | **3.29** | **2.37** | **2.59** | **4.48** | **2.56** |
+| Clear, 4 dB over | −1.14 | −0.69 | −0.12 | −1.01 | −0.71 | −1.02 |
+| Clear, 8 dB over | −1.14 | −0.73 | −0.12 | −1.01 | −0.71 | −1.02 |
+| Clear, 12 dB over | −1.14 | −0.70 | −0.11 | −0.94 | −0.50 | −0.87 |
+| Dense, 8 dB over | −1.14 | −0.59 | **0.03** | −0.93 | −0.63 | −0.71 |
+| Punch, 8 dB over | −1.14 | −0.45 | −0.14 | −1.03 | −0.51 | −1.05 |
+| Steady Bass, 8 dB over | −1.14 | −0.69 | −0.12 | −0.98 | −0.51 | −1.10 |
+| Forward, 8 dB over | −1.20 | −0.59 | −0.14 | −0.98 | −0.09 | −0.64 |
+| Wide, 8 dB over | −1.10 | −0.18 | **0.04** | −0.99 | −0.60 | −0.92 |
+| Clear + Fine peaks, 8 dB over | −1.15 | −0.74 | −0.12 | −1.01 | −0.55 | −1.02 |
+| Clear + Tight true peak, 8 dB over | −0.95 | −0.45 | **0.07** | −0.73 | −0.51 | −0.86 |
+| Rounded, 8 dB over | −1.18 | −0.07 | **0.10** | −0.92 | −0.05 | −0.95 |
+| Rounded, 12 dB over | −1.19 | −0.09 | −0.39 | −0.90 | **2.33** | −0.86 |
+| Rounded at Clear's 8 dB loudness gained | −1.19 | −0.50 | −0.46 | −0.95 | −0.41 | −0.89 |
+| Clear + Lookahead 1.5 ms, 8 dB over | −1.14 | −0.39 | −0.17 | −0.99 | −0.34 | −0.99 |
+
+Largest rise over the master's true peak, any track: Opus 128k 1.13 dB, Vorbis 160k 1.30 dB, Vorbis 320k 0.30 dB, AAC 256k 3.51 dB, MP3 320k 0.57 dB.
+
+Limited tracks (every row but the hard clip): worst decoded true peak **2.33** dBTP, 5 decoded over 0 dBFS; worst rise 3.51 dB, so a ceiling of −3.51 dB or lower keeps every codec here at or under 0 dBTP.
+
 Result: all checks passed.

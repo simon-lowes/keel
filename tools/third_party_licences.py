@@ -21,7 +21,7 @@ OUT = ROOT / "packaging" / "third-party-licences.txt"
 JUCE = DEPS / "juce-src" / "modules"
 
 # What ships in the plug-in, and where its licence text lives. Catch2, pluginval,
-# clap-validator and visqol-python (tests / CI only) and JUCE itself (used under a
+# clap-validator, visqol-python and FFmpeg (tests / CI only) and JUCE itself (used under a
 # JUCE Starter or commercial licence) are left out, but the third-party code JUCE
 # compiles into the plug-in is not: format SDKs, codecs, image and text libraries.
 # Some are only in one platform's build (the Audio Unit SDK on macOS); one file covers all.
