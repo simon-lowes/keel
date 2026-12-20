@@ -14,6 +14,10 @@ namespace keel
     - K-weighting: the standard's two biquads (high shelf, then high-pass), worked
       out for any sample rate from their analogue prototypes.
     - Momentary (400 ms) and short-term (3 s) loudness, updated every 100 ms.
+    - Maximum momentary and short-term loudness since the last reset of the
+      integrated reading (Tech 3341 2.2), taken over windows that slide in 10 ms
+      steps, so a short burst is caught to within 0.06 dB wherever it falls
+      against the 100 ms updates (Tech 3341 cases 10, 11, 13 and 14).
     - Integrated loudness over the whole history since the last reset, gated at
       -70 LUFS and then 10 LU below the ungated level. Blocks go into a histogram
       of 0.01 LU bins that also keeps each bin's summed power, so the gated mean
@@ -51,6 +55,10 @@ public:
     /** Integrated loudness and range are worked out every 100 ms, not per call. */
     double getIntegrated() const noexcept { return integrated; }
     double getLoudnessRange() const noexcept { return loudnessRange; }
+    /** Highest momentary and short-term loudness since reset or resetIntegrated(),
+        over windows sliding in 10 ms steps (finer than getMomentary()'s 100 ms). */
+    double getMaxMomentary() const noexcept { return maxMomentary; }
+    double getMaxShortTerm() const noexcept { return maxShortTerm; }
     double getTruePeakDb() const noexcept;
     double getSamplePeakDb() const noexcept;
 
@@ -70,6 +78,7 @@ private:
     static double toLoudness (double meanPower) noexcept;
 
     void finishHop() noexcept;
+    void finishStep() noexcept;
     double computeIntegrated() const noexcept;
     double computeLoudnessRange() const noexcept;
 
@@ -85,7 +94,15 @@ private:
     std::size_t hopWrite = 0;
     double currentEnergy = 0.0;
 
+    // 10 ms steps for the maximum readings: 40 make a momentary window, 300 a
+    // short-term one.
+    static constexpr std::size_t stepsPerMomentary = 40, stepsPerShortTerm = 300;
+    std::array<double, stepsPerShortTerm> stepEnergy {};
+    std::size_t stepLength = 480, samplesInStep = 0, stepWrite = 0;
+    double currentStepEnergy = 0.0;
+
     double momentary = 0.0, shortTerm = 0.0, integrated = 0.0, loudnessRange = 0.0;
+    double maxMomentary = 0.0, maxShortTerm = 0.0;
     Histogram blocks, shortTermValues;
 
     TruePeakInterpolator truePeakDetector;

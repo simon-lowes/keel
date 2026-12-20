@@ -1,4 +1,5 @@
 #include "AllocationCounter.h"
+#include "EbuCases.h"
 #include "LoudnessMeter.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -166,4 +167,42 @@ TEST_CASE ("LoudnessMeter doesn't allocate while measuring", "[engine]")
     meter.getIntegrated();
     meter.getLoudnessRange();
     CHECK (counter.count() == 0);
+}
+
+TEST_CASE ("LoudnessMeter passes every generated EBU Tech 3341 and 3342 case", "[engine][ebu]")
+{
+    const double sampleRate = GENERATE (44100.0, 48000.0, 96000.0);
+    CAPTURE (sampleRate);
+    for (const auto& r : keel::test::ebu::runAll (sampleRate))
+    {
+        CAPTURE (r.standard, r.caseNumber, r.reading, r.expected, r.measured);
+        CHECK (r.passed());
+    }
+}
+
+TEST_CASE ("Maximum loudness needs finer steps than the 100 ms updates", "[engine][ebu]")
+{
+    // Tech 3341 cases 13 and 14: a 400 ms burst that falls between 100 ms updates
+    // reads up to about 1 dB low from them; the 10 ms steps catch it.
+    for (const auto& r : keel::test::ebu::runAll (48000.0))
+        if (r.caseNumber == "13" || r.caseNumber == "14")
+        {
+            CAPTURE (r.caseNumber, r.hopOnly, r.measured);
+            CHECK (r.hopOnly < r.expected - 0.1);
+            CHECK (r.passed());
+        }
+}
+
+TEST_CASE ("Maximum readings reset with the integrated reading", "[engine][ebu]")
+{
+    keel::LoudnessMeter meter;
+    meter.prepare (48000.0, 2);
+    feed (meter, 48000.0, { { -20.0, 5.0 } });
+    CHECK_THAT (meter.getMaxMomentary(), WithinAbs (-20.0, 0.1));
+    CHECK_THAT (meter.getMaxShortTerm(), WithinAbs (-20.0, 0.1));
+    feed (meter, 48000.0, { { -200.0, 3.5 } }); // let the windows empty
+    meter.resetIntegrated();
+    feed (meter, 48000.0, { { -30.0, 5.0 } });
+    CHECK_THAT (meter.getMaxMomentary(), WithinAbs (-30.0, 0.1));
+    CHECK_THAT (meter.getMaxShortTerm(), WithinAbs (-30.0, 0.1));
 }
