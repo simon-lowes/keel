@@ -12,6 +12,7 @@ GPL.
 | [clap-validator](https://github.com/free-audio/clap-validator) | 0.3.2 | MIT | CI test tool only, never shipped |
 | [visqol-python](https://github.com/talker93/visqol-python) (port of [Google ViSQOL](https://github.com/google/visqol), with its audio-mode SVR model) | 3.8.0 | Apache-2.0 | Measurement report only (objective perceptual score), installed in CI, never shipped |
 | [libsvm-official](https://github.com/cjlin1/libsvm), [NumPy](https://numpy.org), [SciPy](https://scipy.org), [soundfile](https://github.com/bastibe/python-soundfile), [Numba](https://numba.pydata.org) and llvmlite | as pip resolves for visqol-python 3.8.0 | BSD-2/3-Clause; llvmlite also Apache-2.0 with LLVM exception (soundfile's bundled libsndfile is LGPL-2.1, loaded dynamically) | ViSQOL's dependencies, measurement report only, never shipped |
+| [FFmpeg](https://ffmpeg.org) command-line tool, as Ubuntu 24.04 packages it (with [libopus](https://opus-codec.org), [libvorbis](https://xiph.org/vorbis/), [LAME](https://lame.sourceforge.io)) | as apt installs | GPL-2.0+ build (FFmpeg); BSD-3-Clause (libopus, libvorbis); LGPL-2.0 (LAME) | Measurement report only (codec headroom), run as a separate program in CI, never linked or shipped |
 
 Algorithms implemented from public literature (no code copied):
 
