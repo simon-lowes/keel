@@ -84,6 +84,7 @@ void LoudnessMeter::prepare (double sampleRate, int numChannels)
 {
     channelCount = std::max (numChannels, 1);
     hopLength = static_cast<std::size_t> (std::max (1L, std::lround (0.1 * sampleRate)));
+    stepLength = static_cast<std::size_t> (std::max (1L, std::lround (0.01 * sampleRate)));
     coefficients = kWeighting (sampleRate);
     state.assign (static_cast<std::size_t> (channelCount), {});
     weights.assign (static_cast<std::size_t> (channelCount), 1.0);
@@ -108,6 +109,10 @@ void LoudnessMeter::reset() noexcept
     hopsDone = 0;
     samplesInHop = 0;
     currentEnergy = 0.0;
+    stepEnergy.fill (0.0);
+    stepWrite = 0;
+    samplesInStep = 0;
+    currentStepEnergy = 0.0;
     momentary = shortTerm = negativeInfinity;
     truePeakDetector.reset();
     resetIntegrated();
@@ -119,6 +124,7 @@ void LoudnessMeter::resetIntegrated() noexcept
     shortTermValues.clear();
     integrated = negativeInfinity;
     loudnessRange = 0.0;
+    maxMomentary = maxShortTerm = negativeInfinity;
     truePeak = samplePeak = 0.0f;
 }
 
@@ -152,6 +158,9 @@ void LoudnessMeter::process (const float* const* channels, int numChannels, int 
         }
 
         currentEnergy += energy;
+        currentStepEnergy += energy;
+        if (++samplesInStep == stepLength)
+            finishStep();
         if (++samplesInHop == hopLength)
             finishHop();
     }
@@ -188,6 +197,28 @@ void LoudnessMeter::finishHop() noexcept
 
     integrated = computeIntegrated();
     loudnessRange = computeLoudnessRange();
+}
+
+void LoudnessMeter::finishStep() noexcept
+{
+    stepEnergy[stepWrite] = currentStepEnergy;
+    stepWrite = (stepWrite + 1) % stepEnergy.size();
+    currentStepEnergy = 0.0;
+    samplesInStep = 0;
+
+    // Summed afresh each step (no running total to drift); before a window has
+    // filled, the missing part counts as silence, as for the 100 ms readings.
+    double momentarySum = 0.0, shortTermSum = 0.0;
+    for (std::size_t k = 1; k <= stepsPerShortTerm; ++k)
+    {
+        const double e = stepEnergy[(stepWrite + stepEnergy.size() - k) % stepEnergy.size()];
+        shortTermSum += e;
+        if (k == stepsPerMomentary)
+            momentarySum = shortTermSum;
+    }
+    const auto step = static_cast<double> (stepLength);
+    maxMomentary = std::max (maxMomentary, toLoudness (momentarySum / (static_cast<double> (stepsPerMomentary) * step)));
+    maxShortTerm = std::max (maxShortTerm, toLoudness (shortTermSum / (static_cast<double> (stepsPerShortTerm) * step)));
 }
 
 double LoudnessMeter::computeIntegrated() const noexcept

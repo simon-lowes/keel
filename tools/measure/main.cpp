@@ -9,6 +9,7 @@
 #include "DcFilter.h"
 #include "DeliverySpec.h"
 #include "DistortionMeter.h"
+#include "EbuCases.h"
 #include "LimiterChain.h"
 #include "LoudnessMeter.h"
 #include "Measurements.h"
@@ -1570,71 +1571,71 @@ namespace
     }
 
     //==========================================================================
-    struct Segment
-    {
-        double seconds, dbfs;
-    };
-
-    keel::LoudnessMeter meterTones (const std::vector<Segment>& segments, double frequency = 1000.0)
-    {
-        const double sampleRate = 48000.0;
-        keel::LoudnessMeter meter;
-        meter.prepare (sampleRate, 2);
-        std::vector<float> left (4800), right (4800);
-        float* p[] = { left.data(), right.data() };
-        long n = 0;
-        for (const auto& seg : segments)
-        {
-            const double amplitude = std::pow (10.0, seg.dbfs / 20.0);
-            for (long done = 0; done < static_cast<long> (seg.seconds * sampleRate); done += 4800)
-            {
-                for (std::size_t i = 0; i < 4800; ++i, ++n)
-                    left[i] = right[i] = static_cast<float> (amplitude * std::sin (2.0 * std::numbers::pi * frequency * static_cast<double> (n) / sampleRate));
-                meter.process (p, 2, 4800);
-            }
-        }
-        return meter;
-    }
-
-    void meterRow (const std::string& name, double measured, double expected, double tolerance, const std::string& unit)
-    {
-        const bool ok = std::abs (measured - expected) <= tolerance;
-        out << "| " << name << " | " << fixed (expected, 2) << " " << unit << " | " << fixed (measured, 2) << " " << unit
-            << " | ±" << fixed (tolerance, 1) << " | " << (ok ? "pass" : "**fail**") << " |\n";
-        check (ok, "meter: " + name);
-    }
-
     void meterSection()
     {
         out << "## Meters (EBU Tech 3341 and 3342)\n\n"
-            << "Test signals from the EBU's published cases, generated here at 48 kHz, stereo.\n\n"
-            << "| Signal | Expected | Measured | Tolerance | Result |\n|---|---|---|---|---|\n";
+            << "Every minimum-requirements case of EBU Tech 3341 v4.0 and Tech 3342 v4 (both November 2023) that the documents define "
+            << "as a signal, generated here (`tests/EbuCases.h`) and read by Keel's meter: 1 kHz stereo tones at per-channel peak levels "
+            << "unless stated. Not run: Tech 3341 cases 7 and 8 and Tech 3342 cases 5 and 6, which are EBU's own programme recordings. "
+            << "Where a case has several readings (every update, each of 20 files, each of 20 tones) the one furthest from expectation is shown. "
+            << "*100 ms only* is what the maximum cases read from the 100 ms updates alone, without the meter's 10 ms steps for its maxima. "
+            << "The unit tests run every case at 44.1, 48 and 96 kHz too.\n\n";
 
-        auto a = meterTones ({ { 20.0, -23.0 } });
-        meterRow ("1 kHz at −23 dBFS: momentary", a.getMomentary(), -23.0, 0.1, "LUFS");
-        meterRow ("1 kHz at −23 dBFS: short-term", a.getShortTerm(), -23.0, 0.1, "LUFS");
-        meterRow ("1 kHz at −23 dBFS: integrated", a.getIntegrated(), -23.0, 0.1, "LUFS");
-        auto b = meterTones ({ { 20.0, -33.0 } });
-        meterRow ("1 kHz at −33 dBFS: integrated", b.getIntegrated(), -33.0, 0.1, "LUFS");
-        auto c = meterTones ({ { 10.0, -36.0 }, { 60.0, -23.0 }, { 10.0, -36.0 } });
-        meterRow ("−36 / −23 / −36 dBFS, 10 / 60 / 10 s: integrated (gating)", c.getIntegrated(), -23.0, 0.1, "LUFS");
-        auto d = meterTones ({ { 20.0, -20.0 }, { 20.0, -30.0 } });
-        meterRow ("−20 then −30 dBFS, 20 s each: loudness range", d.getLoudnessRange(), 10.0, 1.0, "LU");
-        auto e = meterTones ({ { 20.0, -20.0 }, { 20.0, -15.0 } });
-        meterRow ("−20 then −15 dBFS, 20 s each: loudness range", e.getLoudnessRange(), 5.0, 1.0, "LU");
-
-        // True peak: a quarter-rate sine sampled at 45 degrees peaks halfway between samples.
+        for (const double sampleRate : { 48000.0, 44100.0, 96000.0 })
         {
-            keel::LoudnessMeter meter;
-            meter.prepare (48000.0, 1);
-            std::vector<float> x (48000);
-            for (std::size_t n = 0; n < x.size(); ++n)
-                x[n] = static_cast<float> (0.5 * std::sin (std::numbers::pi * 0.5 * static_cast<double> (n) + std::numbers::pi * 0.25));
-            const float* p[] = { x.data() };
-            meter.process (p, 1, static_cast<int> (x.size()));
-            meterRow ("12 kHz sine, samples at −9.03 dBFS, peaks at −6.02: true peak", meter.getTruePeakDb(), -6.02, 0.2, "dBTP");
+            const auto results = keel::test::ebu::runAll (sampleRate);
+            int passed = 0;
+            double worstLoudness = 0.0, worstPeak = 0.0;
+            for (const auto& r : results)
+            {
+                passed += r.passed() ? 1 : 0;
+                const double error = std::abs (r.measured - r.expected);
+                (r.unit == "dBTP" ? worstPeak : worstLoudness) = std::max (r.unit == "dBTP" ? worstPeak : worstLoudness, r.unit == "LU" ? 0.0 : error);
+                check (r.passed(), "meter: Tech " + r.standard + " case " + r.caseNumber + " " + r.reading + " at " + fixed (sampleRate / 1000.0, 1) + " kHz");
+            }
+
+            if (sampleRate != 48000.0)
+            {
+                out << "At " << fixed (sampleRate / 1000.0, 1) << " kHz: " << passed << " of " << results.size()
+                    << " pass; worst loudness error " << fixed (worstLoudness, 2) << " LU, worst true-peak error " << fixed (worstPeak, 2) << " dB.\n\n";
+                continue;
+            }
+
+            out << "At 48 kHz (EBU's rate): **" << passed << " of " << results.size() << " pass**; worst loudness error "
+                << fixed (worstLoudness, 2) << " LU, worst true-peak error " << fixed (worstPeak, 2) << " dB.\n\n"
+                << "| Tech | Case | Signal | Reading | Expected | Measured | 100 ms only | Tolerance | Result |\n|---|---|---|---|---|---|---|---|---|\n";
+            for (const auto& r : results)
+            {
+                const std::string tolerance = r.above == r.below ? "±" + fixed (r.above, 1) : "+" + fixed (r.above, 1) + " / −" + fixed (r.below, 1);
+                out << "| " << r.standard << " | " << r.caseNumber << " | " << r.signal << " | " << r.reading << " | "
+                    << fixed (r.expected, 2) << " " << r.unit << " | " << fixed (r.measured, 2) << " " << r.unit << " | "
+                    << (std::isnan (r.hopOnly) ? std::string ("") : fixed (r.hopOnly, 2) + " " + r.unit) << " | " << tolerance << " | "
+                    << (r.passed() ? "pass" : "**fail**") << " |\n";
+            }
+            out << "\n";
+
+            // Cases 20-23: how far the generated burst itself sits under 0 dBFS after its low-pass,
+            // and how far its samples sit under that (what the meter has to find between them).
+            out << "Cases 20–23: the burst, low-passed at four times the rate before every fourth sample is kept, itself peaks at ";
+            for (int offset = 0; offset < 4; ++offset)
+            {
+                double ownPeak = 0.0;
+                const auto x = keel::test::ebu::truePeakBurst (sampleRate, offset, &ownPeak);
+                float samplePeak = 0.0f;
+                for (const float v : x.front())
+                    samplePeak = std::max (samplePeak, std::abs (v));
+                if (offset == 0)
+                {
+                    double worstFromOwn = 0.0;
+                    for (const auto& r : results)
+                        if (r.unit == "dBTP" && std::stoi (r.caseNumber) >= 20)
+                            worstFromOwn = std::max (worstFromOwn, std::abs (r.measured - ownPeak));
+                    out << fixed (ownPeak, 2) << " dB, and the meter reads within " << fixed (worstFromOwn, 2)
+                        << " dB of that at every offset; its samples peak at ";
+                }
+                out << fixed (20.0 * std::log10 (samplePeak), 2) << (offset < 3 ? " / " : " dB at offsets 0 / 1 / 2 / 3.\n\n");
+            }
         }
-        out << "\n";
     }
 
     //==========================================================================

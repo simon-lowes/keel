@@ -408,18 +408,47 @@ With a knee, where the 16× column is limited by rounding (order 2, 6 dB over):
 
 ## Meters (EBU Tech 3341 and 3342)
 
-Test signals from the EBU's published cases, generated here at 48 kHz, stereo.
+Every minimum-requirements case of EBU Tech 3341 v4.0 and Tech 3342 v4 (both November 2023) that the documents define as a signal, generated here (`tests/EbuCases.h`) and read by Keel's meter: 1 kHz stereo tones at per-channel peak levels unless stated. Not run: Tech 3341 cases 7 and 8 and Tech 3342 cases 5 and 6, which are EBU's own programme recordings. Where a case has several readings (every update, each of 20 files, each of 20 tones) the one furthest from expectation is shown. *100 ms only* is what the maximum cases read from the 100 ms updates alone, without the meter's 10 ms steps for its maxima. The unit tests run every case at 44.1, 48 and 96 kHz too.
 
-| Signal | Expected | Measured | Tolerance | Result |
-|---|---|---|---|---|
-| 1 kHz at −23 dBFS: momentary | −23.00 LUFS | −22.99 LUFS | ±0.1 | pass |
-| 1 kHz at −23 dBFS: short-term | −23.00 LUFS | −22.99 LUFS | ±0.1 | pass |
-| 1 kHz at −23 dBFS: integrated | −23.00 LUFS | −22.99 LUFS | ±0.1 | pass |
-| 1 kHz at −33 dBFS: integrated | −33.00 LUFS | −32.99 LUFS | ±0.1 | pass |
-| −36 / −23 / −36 dBFS, 10 / 60 / 10 s: integrated (gating) | −23.00 LUFS | −23.01 LUFS | ±0.1 | pass |
-| −20 then −30 dBFS, 20 s each: loudness range | 10.00 LU | 10.00 LU | ±1.0 | pass |
-| −20 then −15 dBFS, 20 s each: loudness range | 5.00 LU | 5.00 LU | ±1.0 | pass |
-| 12 kHz sine, samples at −9.03 dBFS, peaks at −6.02: true peak | −6.02 dBTP | −5.92 dBTP | ±0.2 | pass |
+At 48 kHz (EBU's rate): **29 of 29 pass**; worst loudness error 0.04 LU, worst true-peak error 0.17 dB.
+
+| Tech | Case | Signal | Reading | Expected | Measured | 100 ms only | Tolerance | Result |
+|---|---|---|---|---|---|---|---|---|
+| 3341 | 1 | −23 dBFS, 20 s | M | −23.00 LUFS | −22.99 LUFS |  | ±0.1 | pass |
+| 3341 | 1 | −23 dBFS, 20 s | S | −23.00 LUFS | −22.99 LUFS |  | ±0.1 | pass |
+| 3341 | 1 | −23 dBFS, 20 s | I | −23.00 LUFS | −22.99 LUFS |  | ±0.1 | pass |
+| 3341 | 2 | −33 dBFS, 20 s | M | −33.00 LUFS | −32.99 LUFS |  | ±0.1 | pass |
+| 3341 | 2 | −33 dBFS, 20 s | S | −33.00 LUFS | −32.99 LUFS |  | ±0.1 | pass |
+| 3341 | 2 | −33 dBFS, 20 s | I | −33.00 LUFS | −32.99 LUFS |  | ±0.1 | pass |
+| 3341 | 3 | −36 / −23 / −36 dBFS, 10 / 60 / 10 s | I | −23.00 LUFS | −23.01 LUFS |  | ±0.1 | pass |
+| 3341 | 4 | −72 / −36 / −23 / −36 / −72 dBFS, 10 / 10 / 60 / 10 / 10 s | I | −23.00 LUFS | −23.01 LUFS |  | ±0.1 | pass |
+| 3341 | 5 | −26 / −20 / −26 dBFS, 20 / 20.1 / 20 s | I | −23.00 LUFS | −22.98 LUFS |  | ±0.1 | pass |
+| 3341 | 6 | 5.0: L, R −28, C −24, Ls, Rs −30 dBFS, 20 s | I | −23.00 LUFS | −23.02 LUFS |  | ±0.1 | pass |
+| 3341 | 9 | −20 / −30 dBFS, 1.34 / 1.66 s, ×5 | S, every update | −23.00 LUFS | −22.99 LUFS |  | ±0.1 | pass |
+| 3341 | 12 | −20 / −30 dBFS, 0.18 / 0.22 s, ×25 | M, every update | −23.00 LUFS | −22.96 LUFS |  | ±0.1 | pass |
+| 3341 | 10 | i × 0.15 s silence, 3 s at −23 dBFS, 1 s silence (i = 0…19) | max S, each of 20 | −23.00 LUFS | −22.99 LUFS | −23.07 LUFS | ±0.1 | pass |
+| 3341 | 13 | i × 20 ms silence, 0.4 s at −23 dBFS, 1 s silence (i = 0…19) | max M, each of 20 | −23.00 LUFS | −22.99 LUFS | −23.45 LUFS | ±0.1 | pass |
+| 3341 | 11 | i × 0.15 s silence, 3 s at −38 + i dBFS, (3 − 0.15 i) s silence | max S after each tone | −21.00 LUFS | −20.99 LUFS | −21.07 LUFS | ±0.1 | pass |
+| 3341 | 14 | i × 20 ms silence, 0.4 s at −38 + i dBFS, (0.4 − 0.02 i) s silence | max M after each tone | −21.00 LUFS | −20.99 LUFS | −21.45 LUFS | ±0.1 | pass |
+| 3341 | 15 | fs/4 sine, 0.5 FS, 0° | true peak | −6.00 dBTP | −6.02 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 16 | fs/4 sine, 0.5 FS, 45° | true peak | −6.00 dBTP | −6.02 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 17 | fs/6 sine, 0.5 FS, 60° | true peak | −6.00 dBTP | −6.02 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 18 | fs/8 sine, 0.5 FS, 67.5° | true peak | −6.00 dBTP | −6.02 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 19 | fs/4 sine, 1.41 FS, 45° | true peak | 3.00 dBTP | 2.98 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 20 | fs/6 sine with one fs/4 period at 1.0 FS, made at 4 fs, offset 0 | true peak | 0.00 dBTP | −0.17 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 21 | fs/6 sine with one fs/4 period at 1.0 FS, made at 4 fs, offset 1 | true peak | 0.00 dBTP | −0.17 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 22 | fs/6 sine with one fs/4 period at 1.0 FS, made at 4 fs, offset 2 | true peak | 0.00 dBTP | −0.17 dBTP |  | +0.2 / −0.4 | pass |
+| 3341 | 23 | fs/6 sine with one fs/4 period at 1.0 FS, made at 4 fs, offset 3 | true peak | 0.00 dBTP | −0.17 dBTP |  | +0.2 / −0.4 | pass |
+| 3342 | 1 | −20 then −30 dBFS, 20 s each | LRA | 10.00 LU | 10.00 LU |  | ±1.0 | pass |
+| 3342 | 2 | −20 then −15 dBFS, 20 s each | LRA | 5.00 LU | 5.00 LU |  | ±1.0 | pass |
+| 3342 | 3 | −40 then −20 dBFS, 20 s each | LRA | 20.00 LU | 20.00 LU |  | ±1.0 | pass |
+| 3342 | 4 | −50 / −35 / −20 / −35 / −50 dBFS, 20 s each | LRA | 15.00 LU | 15.00 LU |  | ±1.0 | pass |
+
+Cases 20–23: the burst, low-passed at four times the rate before every fourth sample is kept, itself peaks at −0.17 dB, and the meter reads within 0.00 dB of that at every offset; its samples peak at −0.17 / −0.59 / −2.70 / −0.59 dB at offsets 0 / 1 / 2 / 3.
+
+At 44.1 kHz: 29 of 29 pass; worst loudness error 0.04 LU, worst true-peak error 0.17 dB.
+
+At 96.0 kHz: 29 of 29 pass; worst loudness error 0.03 LU, worst true-peak error 0.17 dB.
 
 ## Delivery check
 
