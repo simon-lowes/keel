@@ -31,7 +31,9 @@ namespace
 
 void PeakLimiter::LowPass::setCutoff (double hz, double rate) noexcept
 {
-    g = std::tan (3.141592653589793 * std::min (hz, 0.45 * rate) / rate);
+    const double safeRate = (std::isfinite (rate) && rate > 0.0) ? rate : 48000.0;
+    const double safeHz = (std::isfinite (hz) && hz > 0.0) ? hz : bassCutoffHz;
+    g = std::tan (3.141592653589793 * std::min (safeHz, 0.45 * safeRate) / safeRate);
 }
 
 double PeakLimiter::LowPass::process (double x) noexcept
@@ -63,7 +65,10 @@ void PeakLimiter::Box::reset (double value) noexcept
 
 void PeakLimiter::Box::setLength (std::size_t newLength) noexcept
 {
-    length = std::clamp<std::size_t> (newLength, 1, capacity);
+    const auto clamped = std::clamp<std::size_t> (newLength, 1, capacity);
+    if (clamped == length)
+        return;
+    length = clamped;
     resync();
 }
 
@@ -117,6 +122,9 @@ void PeakLimiter::Chain::setBoxLength (std::size_t length) noexcept
 
 float PeakLimiter::finePeak (float a, float b, float c, double cosHalfMaxStep) noexcept
 {
+    if (! std::isfinite (a) || ! std::isfinite (b) || ! std::isfinite (c))
+        return 0.0f;
+
     const double y0 = std::abs (static_cast<double> (b));
     const double s = b < 0.0f ? -1.0 : 1.0;
     const double ym = s * a, yp = s * c; // the neighbours, flipped to b's sign
@@ -148,15 +156,24 @@ float PeakLimiter::finePeak (float a, float b, float c, double cosHalfMaxStep) n
 
 void PeakLimiter::prepare (double newSampleRate, int numChannels, double lookaheadSeconds, double maxHoldSeconds, double maxStepRadians)
 {
-    cosHalfMaxStep = std::cos (0.5 * std::clamp (maxStepRadians, 0.0, 3.141592653589793));
+    if (! std::isfinite (newSampleRate) || newSampleRate < 8000.0)
+        newSampleRate = 48000.0;
+    else
+        newSampleRate = std::min (newSampleRate, 768000.0 * 32.0);
+
+    const double safeLookahead = (std::isfinite (lookaheadSeconds) && lookaheadSeconds > 0.0) ? lookaheadSeconds : 0.0;
+    const double safeMaxHold = (std::isfinite (maxHoldSeconds) && maxHoldSeconds > 0.0) ? maxHoldSeconds : 0.0;
+    const double safeMaxStep = std::isfinite (maxStepRadians) ? maxStepRadians : 3.141592653589793;
+
+    cosHalfMaxStep = std::cos (0.5 * std::clamp (safeMaxStep, 0.0, 3.141592653589793));
     previous1.assign (static_cast<std::size_t> (std::max (numChannels, 1)), 0.0f);
     previous2 = previous1;
 
     sampleRate = newSampleRate;
     channelCount = std::max (numChannels, 1);
-    maxDelaySamples = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
+    maxDelaySamples = std::max (1, static_cast<int> (std::lround (safeLookahead * sampleRate)));
     delaySamples = maxDelaySamples;
-    maxHoldSamples = static_cast<std::size_t> (std::max (0.0, std::ceil (maxHoldSeconds * sampleRate)));
+    maxHoldSamples = static_cast<std::size_t> (std::max (0.0, std::ceil (safeMaxHold * sampleRate)));
 
     // Sized for the longest look-ahead; setLookahead() only ever uses less.
     const std::size_t maxWindow = static_cast<std::size_t> (maxDelaySamples) + 1 + maxHoldSamples;
@@ -228,18 +245,22 @@ void PeakLimiter::setSettings (const Settings& newSettings) noexcept
 
 void PeakLimiter::applySettings() noexcept
 {
-    ceiling = static_cast<float> (std::max (settings.ceiling, 1.0e-6));
+    const double safeCeiling = std::isfinite (settings.ceiling) ? settings.ceiling : 1.0;
+    ceiling = static_cast<float> (std::max (1.0e-6, safeCeiling));
 
-    const auto attack = static_cast<std::size_t> (std::max (0.0, std::round (settings.attackSeconds * sampleRate)));
+    const double safeAttack = std::isfinite (settings.attackSeconds) ? settings.attackSeconds : 0.0;
+    const auto attack = static_cast<std::size_t> (std::max (0.0, std::round (safeAttack * sampleRate)));
     // The stack of two boxes of length B spans 2B - 1 samples.
     boxLength = std::clamp<std::size_t> ((attack + 2) / 2, 1, maxBoxLength);
     for (auto& chain : chains)
         chain.setBoxLength (boxLength);
 
+    const double safeHold = std::isfinite (settings.holdSeconds) ? settings.holdSeconds : 0.0;
     holdSamples = std::min (maxHoldSamples,
-                            static_cast<std::size_t> (std::max (0.0, std::round (settings.holdSeconds * sampleRate))));
+                            static_cast<std::size_t> (std::max (0.0, std::round (safeHold * sampleRate))));
 
-    releaseSamples = std::max (1.0, settings.releaseSeconds * sampleRate);
+    const double safeRelease = std::isfinite (settings.releaseSeconds) ? settings.releaseSeconds : 0.05;
+    releaseSamples = std::max (1.0, safeRelease * sampleRate);
 }
 
 float PeakLimiter::getChannelGain (int channel) const noexcept
@@ -251,7 +272,18 @@ float PeakLimiter::getChannelGain (int channel) const noexcept
 
 void PeakLimiter::analyseBass (float linkedPeak, double mono) noexcept
 {
-    const double bass = bassFilter2.process (bassFilter1.process (mono));
+    if (! std::isfinite (linkedPeak))
+        linkedPeak = 0.0f;
+    if (! std::isfinite (mono))
+        mono = 0.0;
+
+    double bass = bassFilter2.process (bassFilter1.process (mono));
+    if (! std::isfinite (bass))
+    {
+        bassFilter1.reset();
+        bassFilter2.reset();
+        bass = 0.0;
+    }
     const double bassLevel = std::abs (bass);
     bassEnvelope = std::max (bassLevel, bassEnvelope * envelopeDecay);
     fullEnvelope = std::max (static_cast<double> (linkedPeak), fullEnvelope * envelopeDecay);
@@ -307,7 +339,8 @@ void PeakLimiter::updateSteady (Chain& chain, float gain) noexcept
 
 float PeakLimiter::smooth (Chain& chain, float needed, std::size_t window, double releaseCoefficient, double adaptivity) noexcept
 {
-    const double held = chain.minimum.push (needed, window);
+    const float safeNeeded = std::isfinite (needed) ? std::clamp (needed, 0.0f, 1.0f) : 0.0f;
+    const double held = chain.minimum.push (safeNeeded, window);
 
     // Recover in the log domain (log gain shrinks towards 0), never above the minimum.
     double coefficient = releaseCoefficient;
@@ -339,6 +372,9 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
 void PeakLimiter::process (float* const* channels, int numChannels, int numSamples, const float* gainLimit,
                            const float* bassLevel, const double* bassMono) noexcept
 {
+    if (channels == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const bool otherBass = bassLevel != nullptr && bassMono != nullptr;
     const int used = std::min (numChannels, channelCount);
     const bool lowEnd = settings.lowEndHold > 0.0;
@@ -361,7 +397,12 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
         double sum = 0.0;
         for (int ch = 0; ch < used; ++ch)
         {
-            const float x = channels[ch][i];
+            float x = channels[ch][i];
+            if (! std::isfinite (x))
+            {
+                x = 0.0f;
+                channels[ch][i] = 0.0f;
+            }
             float level = std::abs (x);
             if (fine)
             {
@@ -379,7 +420,8 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
         if (lowEnd || bassForLink)
         {
             if (otherBass)
-                analyseBass (bassLevel[i], bassMono[i]);
+                analyseBass (std::isfinite (bassLevel[i]) ? bassLevel[i] : 0.0f,
+                             std::isfinite (bassMono[i]) ? bassMono[i] : 0.0);
             else
                 analyseBass (peak, sum / std::max (used, 1));
         }
@@ -392,7 +434,11 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
 
         float needed = peak > ceiling ? ceiling / peak : 1.0f;
         if (gainLimit != nullptr)
-            needed = std::min (needed, gainLimit[i]);
+        {
+            const float gl = gainLimit[i];
+            if (std::isfinite (gl) && gl >= 0.0f)
+                needed = std::min (needed, gl);
+        }
 
         // Which chains run (see the class comment).
         if (! linked)
@@ -421,7 +467,11 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
                 const float level = ch < 16 ? levels[ch] : std::abs (channels[ch][i]);
                 float own = level > ceiling ? ceiling / level : 1.0f;
                 if (gainLimit != nullptr)
-                    own = std::min (own, gainLimit[i]);
+                {
+                    const float gl = gainLimit[i];
+                    if (std::isfinite (gl) && gl >= 0.0f)
+                        own = std::min (own, gl);
+                }
 
                 float blended = needed;
                 if (link < 1.0 && own > needed)
@@ -478,7 +528,12 @@ void PeakLimiter::process (float* const* channels, int numChannels, int numSampl
 
             // Last resort only: rounding can put a product one ulp over; more than
             // that would be a bug, so it's counted for the tests.
-            if (std::abs (out) > ceiling)
+            if (! std::isfinite (out))
+            {
+                ++safetyCatches;
+                out = 0.0f;
+            }
+            else if (std::abs (out) > ceiling)
             {
                 if (std::abs (out) > ceiling * (1.0f + 1.0e-5f))
                     ++safetyCatches;

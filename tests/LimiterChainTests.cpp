@@ -7,6 +7,8 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
+#include <limits>
+#include <numbers>
 
 namespace
 {
@@ -161,4 +163,103 @@ TEST_CASE ("LimiterChain holds the true-peak ceiling over a long random run", "[
         REQUIRE (chain.getSafetyCatches() == 0);
         REQUIRE (truePeakOf (buffer, 32) <= static_cast<float> (s.ceiling) * (1.0f + 1.0e-5f));
     }
+}
+
+TEST_CASE ("LimiterChain sanitizes NaN/Inf audio and key samples without latching DSP state", "[engine][regression]")
+{
+    const int ditherShape = GENERATE (0, 1);
+    CAPTURE (ditherShape);
+
+    const double sampleRate = 48000.0;
+    const double ceiling = 0.8;
+
+    keel::LimiterChain chain;
+    chain.prepare (sampleRate, 2, 512, 0.005, 0.1);
+    auto s = settingsFor (4, true, 8, ceiling);
+    s.dcFilter = true;
+    s.ride = 0.5;
+    s.lowWeight = 1.5;
+    s.msLink = 0.7;
+    s.clipBalance = 0.4;
+    s.ditherBits = 16;
+    s.ditherShaping = true;
+    s.ditherShape = ditherShape;
+    s.keyLowEnd = true;
+    chain.setSettings (s);
+
+    const int total = 8192;
+    auto buffer = keel::test::makeBuffer (2, total);
+    auto key = keel::test::makeBuffer (2, total);
+    for (int n = 0; n < total; ++n)
+    {
+        const float tone = static_cast<float> (0.9 * std::sin (2.0 * std::numbers::pi * 440.0 * n / sampleRate));
+        buffer[0][static_cast<std::size_t> (n)] = tone;
+        buffer[1][static_cast<std::size_t> (n)] = -tone;
+        key[0][static_cast<std::size_t> (n)] = 0.5f * tone;
+        key[1][static_cast<std::size_t> (n)] = 0.5f * tone;
+    }
+
+    buffer[0][10] = std::numeric_limits<float>::quiet_NaN();
+    buffer[1][11] = std::numeric_limits<float>::infinity();
+    buffer[0][12] = -std::numeric_limits<float>::infinity();
+    key[0][15] = std::numeric_limits<float>::quiet_NaN();
+    key[1][16] = std::numeric_limits<float>::infinity();
+
+    for (int start = 0; start < total; start += 512)
+    {
+        float* ptrs[] = { buffer[0].data() + start, buffer[1].data() + start };
+        const float* keyPtrs[] = { key[0].data() + start, key[1].data() + start };
+        chain.process (ptrs, 2, 512, keyPtrs, 2);
+    }
+
+    CHECK (chain.getSafetyCatches() == 0);
+    for (std::size_t ch = 0; ch < 2; ++ch)
+        for (float sample : buffer[ch])
+        {
+            REQUIRE (std::isfinite (sample));
+            REQUIRE (std::abs (sample) <= static_cast<float> (ceiling) + 1.0e-5f);
+        }
+
+    // Tail must remain live finite audio (not permanently poisoned by NaN).
+    float tailPeak = 0.0f;
+    for (int n = total - 2048; n < total; ++n)
+        tailPeak = std::max (tailPeak, std::abs (buffer[0][static_cast<std::size_t> (n)]));
+    CHECK (tailPeak > 0.5f);
+}
+
+TEST_CASE ("LimiterChain::setSettings is idempotent and allocation-free when unchanged", "[engine][regression]")
+{
+    const double sampleRate = 48000.0;
+    auto s = settingsFor (8, true, 8, 0.85);
+    s.attackSeconds = 0.005;
+    s.lowEndHold = 0.5;
+
+    keel::LimiterChain once, repeated;
+    once.prepare (sampleRate, 2, 256, 0.005, 0.1);
+    repeated.prepare (sampleRate, 2, 256, 0.005, 0.1);
+    once.setSettings (s);
+    repeated.setSettings (s);
+
+    std::mt19937 random (55);
+    auto bufOnce = keel::test::makeTorture (2, 2048, sampleRate, random);
+    auto bufRepeated = bufOnce;
+
+    for (int start = 0; start < 2048; start += 64)
+    {
+        float* pOnce[] = { bufOnce[0].data() + start, bufOnce[1].data() + start };
+        once.process (pOnce, 2, 64);
+    }
+
+    keel::test::AllocationCounter counter;
+    for (int start = 0; start < 2048; start += 64)
+    {
+        repeated.setSettings (s);
+        float* pRep[] = { bufRepeated[0].data() + start, bufRepeated[1].data() + start };
+        repeated.process (pRep, 2, 64);
+    }
+    for (int i = 0; i < 10000; ++i)
+        repeated.setSettings (s);
+
+    CHECK (counter.count() == 0);
+    CHECK (bufOnce == bufRepeated);
 }

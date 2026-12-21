@@ -225,3 +225,39 @@ TEST_CASE ("Listening allocates nothing while running", "[listen][realtime]")
     }
     CHECK (counter.count() == 0);
 }
+
+TEST_CASE ("ListenStage guards non-positive channel and sample counts without OOB access", "[listen][regression]")
+{
+    keel::ListenStage listen;
+    listen.prepare (rate, 2, block, 512);
+    keel::ListenStage::Settings settings;
+
+    std::vector<float> left (block, 0.25f), right (block, -0.25f);
+    float* ptrs[] = { left.data(), right.data() };
+    const float* cPtrs[] = { left.data(), right.data() };
+
+    // M-1: captureDry with numChannels <= 0 or nullptr or numSamples <= 0 must be a safe no-op.
+    listen.captureDry (cPtrs, 0, block);
+    listen.captureDry (cPtrs, -2, block);
+    listen.captureDry (nullptr, 2, block);
+    listen.captureDry (cPtrs, 2, 0);
+    listen.captureDry (cPtrs, 2, -16);
+
+    // M-1: render with numSamples <= 0 must not produce negative writePos; nullptr/0 channels must not dereference wet.
+    listen.render (ptrs, 2, 0, 64, settings);
+    listen.render (ptrs, 2, -32, 64, settings);
+    listen.render (nullptr, 0, 32, 64, settings);
+    listen.render (ptrs, 0, 32, 64, settings);
+
+    // Follow with normal processing to verify ring buffer state (writePos) remains valid.
+    for (int b = 0; b < 8; ++b)
+    {
+        listen.captureDry (cPtrs, 2, block);
+        listen.render (ptrs, 2, block, 64, settings);
+    }
+
+    for (float s : left)
+        REQUIRE (std::isfinite (s));
+    for (float s : right)
+        REQUIRE (std::isfinite (s));
+}

@@ -356,10 +356,10 @@ void KeelProcessor::timerCallback()
 
 void KeelProcessor::applyAim()
 {
-    if (aimParam->load() < 0.5f || aimState.load() == AimState::off)
+    if (aimParam->load() < 0.5f || aimState.load() == AimState::off || ! aimHasTarget.load())
         return;
     const float wanted = aimGainDb.load();
-    if (std::abs (wanted - inputParam->load()) <= 0.005f)
+    if (! std::isfinite (wanted) || std::abs (wanted - inputParam->load()) <= 0.005f)
         return;
     auto* parameter = parameters.getParameter (inputId.getParamID());
     parameter->beginChangeGesture();
@@ -375,9 +375,11 @@ void KeelProcessor::runAim (int numSamples) noexcept
         aimWasOn = on;
         aim.reset();
         aimSamplesToHop = aimHopSamples;
-        aimState = on ? AimState::measuring : AimState::off;
+        aimHasTarget.store (false);
+        aimGainDb.store (inputParam->load());
+        aimState.store (on ? AimState::measuring : AimState::off);
     }
-    if (! on)
+    if (! on || numSamples <= 0)
         return;
 
     // Once per 100 ms of audio, as the meters update.
@@ -388,9 +390,10 @@ void KeelProcessor::runAim (int numSamples) noexcept
         aim.setTarget (aimTargetParam->load());
         const auto& in = listen.getInputMeter();
         const double gain = aim.hop (in.getMomentary(), listen.getOutputMeter().getMomentary(), in.getIntegrated(), inputParam->load());
-        aimGainDb = static_cast<float> (gain);
-        aimErrorLu = static_cast<float> (aim.getErrorLu());
-        aimState = aim.isAtLimit() ? AimState::atLimit : (aim.isSettled() ? AimState::settled : AimState::measuring);
+        aimGainDb.store (static_cast<float> (gain));
+        aimErrorLu.store (static_cast<float> (aim.getErrorLu()));
+        aimState.store (aim.isAtLimit() ? AimState::atLimit : (aim.isSettled() ? AimState::settled : AimState::measuring));
+        aimHasTarget.store (true);
     }
 }
 
@@ -414,6 +417,11 @@ bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
 void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
+        sampleRate = 48000.0;
+    else
+        sampleRate = std::min (sampleRate, 768000.0);
+
     maxBlock = juce::jmax (samplesPerBlock, 32);
     const int channels = juce::jmax (1, getMainBusNumOutputChannels());
     limiter.prepare (sampleRate, channels, maxBlock, lookaheadSeconds, maxHoldSeconds);
@@ -440,7 +448,9 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     aimSamplesToHop = aimHopSamples;
     aim.reset();
     aimWasOn = aimParam->load() > 0.5f;
-    aimState = aimWasOn ? AimState::measuring : AimState::off;
+    aimHasTarget.store (false);
+    aimGainDb.store (inputParam->load());
+    aimState.store (aimWasOn ? AimState::measuring : AimState::off);
 
     inputGain.reset (sampleRate, 0.02);
     inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
@@ -477,22 +487,42 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {
         listen.resetIntegrated();
         aim.reset(); // Aim's history of the song starts again with the meters'
+        aimSamplesToHop = aimHopSamples;
+        aimHasTarget.store (false);
+        aimGainDb.store (inputParam->load());
     }
+
+    // Apply Aim enable/disable transitions before chunking so aimSamplesToHop is up to date.
+    runAim (0);
+
+    const int numChannels = main.getNumChannels();
+    const int numSamples = main.getNumSamples();
+    if (numChannels <= 0 || numSamples <= 0)
+        return;
 
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
     const auto listenSettings = readListenSettings (inputGain.getTargetValue());
-    const int numChannels = main.getNumChannels();
     auto* const* channels = main.getArrayOfWritePointers();
     float* chunk[16];
     const float* keyChunk[16];
     float deepest = 0.0f;
+    const int used = juce::jmin (numChannels, 16);
+    const bool aimOn = aimWasOn;
 
-    for (int start = 0; start < main.getNumSamples(); start += maxBlock)
+    for (int start = 0; start < numSamples;)
     {
-        const int count = juce::jmin (maxBlock, main.getNumSamples() - start);
-        const int used = juce::jmin (numChannels, 16);
+        int count = juce::jmin (maxBlock, numSamples - start);
+        if (aimOn && aimSamplesToHop > 0)
+            count = juce::jmin (count, aimSamplesToHop);
+
         for (int ch = 0; ch < used; ++ch)
+        {
             chunk[ch] = channels[ch] + start;
+            float* data = chunk[ch];
+            for (int i = 0; i < count; ++i)
+                if (! std::isfinite (data[i]))
+                    data[i] = 0.0f;
+        }
 
         // The untouched input, for Compare and Delta.
         listen.captureDry (chunk, used, count);
@@ -514,10 +544,13 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         deepest = juce::jmax (deepest, -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), -100.0f));
 
         listen.render (chunk, used, count, latencyNeeded.load(), listenSettings);
+        if (aimOn)
+            runAim (count);
+
+        start += count;
     }
 
     publishMeters (deepest);
-    runAim (main.getNumSamples());
 }
 
 void KeelProcessor::publishMeters (float gainReduction) noexcept
@@ -563,8 +596,36 @@ void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)
 void KeelProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
         if (xml->hasTagName (parameters.state.getType()))
-            parameters.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+            if (! tree.isValid())
+                return;
+
+            // Drop any PARAM element whose value is non-finite (e.g. NaN, Inf,
+            // or float overflow from a corrupted preset), so APVTS restores its default.
+            for (int i = tree.getNumChildren() - 1; i >= 0; --i)
+            {
+                const auto child = tree.getChild (i);
+                if (child.hasType ("PARAM") && child.hasProperty ("value"))
+                {
+                    const auto val = child.getProperty ("value");
+                    const auto lower = val.toString().trim().toLowerCase();
+                    const double d = static_cast<double> (val);
+                    const bool bad = lower.contains ("nan") || lower.contains ("inf")
+                                  || ! std::isfinite (d)
+                                  || ! std::isfinite (static_cast<float> (d));
+                    if (bad)
+                        tree.removeChild (i, nullptr);
+                }
+            }
+
+            parameters.replaceState (tree);
+            aimHasTarget.store (false);
+            aimGainDb.store (inputParam->load());
+        }
+    }
 }
 
 } // namespace keel

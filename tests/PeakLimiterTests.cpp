@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <vector>
@@ -210,4 +211,109 @@ TEST_CASE ("PeakLimiter holds the ceiling over a long random run", "[.stress][st
         // The clamp may catch one-ulp rounding, never more.
         REQUIRE (limiter.getSafetyCatches() == 0);
     }
+}
+
+TEST_CASE ("PeakLimiter sanitizes NaN and Inf inputs without bypassing ceiling or poisoning bass state", "[engine][regression]")
+{
+    const double sampleRate = 48000.0;
+    const float ceiling = 0.5f;
+
+    keel::PeakLimiter limiter;
+    limiter.prepare (sampleRate, 2, 0.002, 0.05);
+    keel::PeakLimiter::Settings s;
+    s.ceiling = ceiling;
+    s.attackSeconds = 0.0; // boxLength == 1, previously let (+Inf) * 0.0f produce NaN
+    s.releaseSeconds = 0.05;
+    s.lowEndHold = 0.8;
+    s.finePeaks = true;
+    limiter.setSettings (s);
+
+    auto buffer = makeBuffer (2, 4096);
+    for (std::size_t n = 0; n < buffer[0].size(); ++n)
+    {
+        const float tone = static_cast<float> (0.8 * std::sin (2.0 * std::numbers::pi * 100.0 * static_cast<double> (n) / sampleRate));
+        buffer[0][n] = tone;
+        buffer[1][n] = -tone;
+    }
+
+    buffer[0][10] = std::numeric_limits<float>::infinity();
+    buffer[1][10] = -std::numeric_limits<float>::infinity();
+    buffer[0][11] = std::numeric_limits<float>::quiet_NaN();
+    buffer[1][12] = std::numeric_limits<float>::quiet_NaN();
+    buffer[0][200] = std::numeric_limits<float>::infinity();
+
+    float* pointers[] = { buffer[0].data(), buffer[1].data() };
+    limiter.process (pointers, 2, static_cast<int> (buffer[0].size()));
+
+    CHECK (limiter.getSafetyCatches() == 0);
+    for (std::size_t ch = 0; ch < 2; ++ch)
+        for (float sample : buffer[ch])
+        {
+            REQUIRE (std::isfinite (sample));
+            REQUIRE (std::abs (sample) <= ceiling);
+        }
+
+    // Subsequent finite audio must still come out non-zero (no permanent NaN latch).
+    float tailPeak = 0.0f;
+    for (std::size_t n = 3000; n < buffer[0].size(); ++n)
+        tailPeak = std::max (tailPeak, std::abs (buffer[0][n]));
+    CHECK (tailPeak > 0.4f);
+}
+
+TEST_CASE ("PeakLimiter validates invalid sample rates and NaN ceiling", "[engine][regression]")
+{
+    keel::PeakLimiter limiter;
+    limiter.prepare (0.0, 2, 0.002, 0.05);
+    keel::PeakLimiter::Settings s;
+    s.ceiling = std::numeric_limits<double>::quiet_NaN();
+    limiter.setSettings (s);
+    CHECK (std::isfinite (limiter.getCeiling()));
+    CHECK (limiter.getCeiling() > 0.0f);
+
+    auto buffer = makeBuffer (2, 256);
+    for (auto& ch : buffer)
+        std::fill (ch.begin(), ch.end(), 0.5f);
+    float* pointers[] = { buffer[0].data(), buffer[1].data() };
+    limiter.process (pointers, 2, 256);
+    for (const auto& ch : buffer)
+        for (float sample : ch)
+            REQUIRE (std::isfinite (sample));
+}
+
+TEST_CASE ("PeakLimiter Box::setLength is idempotent across repeated unchanged setSettings calls", "[engine][regression]")
+{
+    const double sampleRate = 48000.0;
+    keel::PeakLimiter::Settings s;
+    s.ceiling = 0.7;
+    s.attackSeconds = 0.005;
+    s.holdSeconds = 0.01;
+    s.releaseSeconds = 0.05;
+
+    keel::PeakLimiter once, repeated;
+    once.prepare (sampleRate, 2, 0.005, 0.05);
+    repeated.prepare (sampleRate, 2, 0.005, 0.05);
+    once.setSettings (s);
+    repeated.setSettings (s);
+
+    std::mt19937 random (123);
+    auto bufOnce = makeTorture (2, 4096, sampleRate, random);
+    auto bufRepeated = bufOnce;
+
+    float* pOnce[] = { bufOnce[0].data(), bufOnce[1].data() };
+    once.process (pOnce, 2, 4096);
+
+    keel::test::AllocationCounter counter;
+    for (int start = 0; start < 4096; start += 32)
+    {
+        repeated.setSettings (s);
+        float* pRep[] = { bufRepeated[0].data() + start, bufRepeated[1].data() + start };
+        repeated.process (pRep, 2, 32);
+    }
+
+    // Repeated unchanged setSettings calls must not allocate or perturb box state.
+    for (int i = 0; i < 10000; ++i)
+        repeated.setSettings (s);
+
+    CHECK (counter.count() == 0);
+    CHECK (bufOnce == bufRepeated);
 }

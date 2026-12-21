@@ -69,6 +69,11 @@ double TruePeakStage::cubicPeak (double a, double b, double c, double d, double 
 
 void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSize, int detectFactor, double maxHoldSeconds)
 {
+    if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
+        sampleRate = 48000.0;
+    else
+        sampleRate = std::min (sampleRate, 768000.0);
+
     factor = std::max (detectFactor, 1);
     channelCount = std::max (numChannels, 1);
     maxBlock = std::max (maxBlockSize, 1);
@@ -86,16 +91,23 @@ void TruePeakStage::prepare (double sampleRate, int numChannels, int maxBlockSiz
         spread = 0;
     }
 
-    spreadMinimum.prepare (static_cast<std::size_t> (2 * spread + 1));
+    spreadMinimum.prepare (2 * static_cast<std::size_t> (spread) + 1);
     delayLength = detectorDelay + spread;
     delay.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (std::max (delayLength, 1)), 0.0f));
     gainLimit.assign (static_cast<std::size_t> (maxBlock), 1.0f);
     grid.assign (static_cast<std::size_t> (factor) + 1, 0.0);
-    middleScale = 1.0 / (1.0 - tightErrorFor (factor, false));
-    endScale = 1.0 / (1.0 - tightErrorFor (factor, true));
+    if (factor >= 3)
+    {
+        middleScale = 1.0 / (1.0 - tightErrorFor (factor, false));
+        endScale = 1.0 / (1.0 - tightErrorFor (factor, true));
+    }
+    else
+    {
+        middleScale = endScale = 1.0;
+    }
 
     limiter.prepare (sampleRate, channelCount, lookaheadSeconds, maxHoldSeconds);
-    setCeiling (ceiling);
+    applyLimiterSettings();
     reset();
 }
 
@@ -111,13 +123,20 @@ void TruePeakStage::reset() noexcept
 
 void TruePeakStage::setCeiling (double linearCeiling) noexcept
 {
-    ceiling = std::max (linearCeiling, 1.0e-6);
+    const double safeCeiling = std::isfinite (linearCeiling) ? linearCeiling : 1.0;
+    const double clamped = std::max (1.0e-6, safeCeiling);
+    if (clamped == ceiling)
+        return;
+    ceiling = clamped;
     applyLimiterSettings();
 }
 
 void TruePeakStage::setLowEndHold (double amount) noexcept
 {
-    lowEndHold = amount;
+    const double safeAmount = std::isfinite (amount) ? amount : 0.0;
+    if (safeAmount == lowEndHold)
+        return;
+    lowEndHold = safeAmount;
     applyLimiterSettings();
 }
 
@@ -139,6 +158,10 @@ void TruePeakStage::applyLimiterSettings() noexcept
 
 float TruePeakStage::tightPeak (int channel, float x, double floor) noexcept
 {
+    // A 4-point cubic fit requires at least 4 grid nodes (factor >= 3).
+    if (factor < 3)
+        return detector.push (channel, x);
+
     // Grid points 0 .. factor - 1 of this sample interval, and point factor (the
     // next sample). The first and last intervals take their four nodes from
     // inside that range, so nothing carries over from the previous sample (and
@@ -204,6 +227,9 @@ int TruePeakStage::getLatencySamples() const noexcept
 
 void TruePeakStage::process (float* const* channels, int numChannels, int numSamples) noexcept
 {
+    if (channels == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const int used = std::min (numChannels, channelCount);
 
     if (factor <= 1)
@@ -212,8 +238,9 @@ void TruePeakStage::process (float* const* channels, int numChannels, int numSam
         return;
     }
 
-    const auto target = static_cast<float> (tight ? ceiling : ceiling * margin);
-    const auto window = static_cast<std::size_t> (2 * spread);
+    const bool useTight = tight && factor >= 3;
+    const auto target = static_cast<float> (useTight ? ceiling : ceiling * margin);
+    const auto window = 2 * static_cast<std::size_t> (spread);
 
     for (int start = 0; start < numSamples; start += maxBlock)
     {
@@ -225,8 +252,9 @@ void TruePeakStage::process (float* const* channels, int numChannels, int numSam
             float peak = 0.0f;
             for (int ch = 0; ch < used; ++ch)
             {
-                const float x = channels[ch][n];
-                if (tight)
+                const float raw = channels[ch][n];
+                const float x = std::isfinite (raw) ? raw : 0.0f;
+                if (useTight)
                     peak = std::max (peak, tightPeak (ch, x, std::max (static_cast<double> (peak), static_cast<double> (target))));
                 else
                     peak = std::max (peak, detector.push (ch, x));
@@ -238,7 +266,7 @@ void TruePeakStage::process (float* const* channels, int numChannels, int numSam
             }
             delayWrite = (delayWrite + 1) % delayLength;
 
-            const float needed = peak > target ? target / peak : 1.0f;
+            const float needed = (std::isfinite (peak) && peak > target) ? target / peak : 1.0f;
             gainLimit[static_cast<std::size_t> (i)] = spreadMinimum.push (needed, window);
         }
 

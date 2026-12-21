@@ -120,13 +120,14 @@ void Clipper::reset() noexcept
 
 void Clipper::setThreshold (double linear) noexcept
 {
-    threshold = std::max (linear, 1.0e-6);
+    const double safeLinear = std::isfinite (linear) ? linear : 1.0;
+    threshold = std::max (1.0e-6, safeLinear);
     inverseThreshold = 1.0 / threshold;
 }
 
 void Clipper::setKnee (double knee) noexcept
 {
-    halfKnee = 0.5 * std::clamp (knee, 0.0, 1.0);
+    halfKnee = 0.5 * std::clamp (std::isfinite (knee) ? knee : 0.0, 0.0, 1.0);
 }
 
 void Clipper::setOrder (int order) noexcept
@@ -190,13 +191,22 @@ double Clipper::processSample (int channel, double u0) noexcept
 
 void Clipper::process (float* const* channels, int numChannels, int numSamples) noexcept
 {
+    if (channels == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const int used = std::min (numChannels, static_cast<int> (state.size()));
     for (int ch = 0; ch < used; ++ch)
     {
         float* data = channels[ch];
         for (int n = 0; n < numSamples; ++n)
         {
-            const double x = data[n];
+            float raw = data[n];
+            if (! std::isfinite (raw))
+            {
+                raw = 0.0f;
+                data[n] = 0.0f;
+            }
+            const double x = raw;
             const double r = processSample (ch, x * inverseThreshold);
             // Exactly the input wherever the residual is zero.
             if (r != 0.0)

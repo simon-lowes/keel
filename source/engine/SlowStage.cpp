@@ -21,6 +21,11 @@ namespace
 
 void SlowStage::prepare (double newSampleRate) noexcept
 {
+    if (! std::isfinite (newSampleRate) || newSampleRate < 8000.0)
+        newSampleRate = 48000.0;
+    else
+        newSampleRate = std::min (newSampleRate, 768000.0);
+
     sampleRate = newSampleRate;
     depthCoefficient = std::exp (-1.0 / (depthAverageSeconds * sampleRate));
     for (auto& splitter : splitters)
@@ -45,14 +50,17 @@ void SlowStage::setSettings (const Settings& newSettings) noexcept
 
 void SlowStage::applySettings() noexcept
 {
-    logCeiling = std::log (std::max (settings.ceiling, 1.0e-6));
-    attackCoefficient = std::exp (-1.0 / std::max (1.0, settings.attackSeconds * sampleRate));
-    releaseSamples = std::max (1.0, settings.releaseSeconds * sampleRate);
+    const double safeCeiling = std::isfinite (settings.ceiling) ? settings.ceiling : 1.0;
+    logCeiling = std::log (std::max (1.0e-6, safeCeiling));
+    const double safeAttack = std::isfinite (settings.attackSeconds) ? settings.attackSeconds : 0.0;
+    attackCoefficient = std::exp (-1.0 / std::max (1.0, safeAttack * sampleRate));
+    const double safeRelease = std::isfinite (settings.releaseSeconds) ? settings.releaseSeconds : 0.25;
+    releaseSamples = std::max (1.0, safeRelease * sampleRate);
 
-    lowWeight = std::clamp (settings.lowWeight, 0.0, 4.0);
-    midWeight = std::clamp (settings.midWeight, 0.0, 4.0);
-    highWeight = std::clamp (settings.highWeight, 0.0, 4.0);
-    msLink = std::clamp (settings.msLink, 0.0, 1.0);
+    lowWeight = std::clamp (std::isfinite (settings.lowWeight) ? settings.lowWeight : 1.0, 0.0, 4.0);
+    midWeight = std::clamp (std::isfinite (settings.midWeight) ? settings.midWeight : 1.0, 0.0, 4.0);
+    highWeight = std::clamp (std::isfinite (settings.highWeight) ? settings.highWeight : 1.0, 0.0, 4.0);
+    msLink = std::clamp (std::isfinite (settings.msLink) ? settings.msLink : 1.0, 0.0, 1.0);
     splitBands = lowWeight != 1.0 || midWeight != 1.0 || highWeight != 1.0;
     weightedDetection = splitBands || msLink != 1.0;
 }
@@ -66,15 +74,23 @@ double SlowStage::detectorLevel (float* const* channels, int numChannels, int i)
     };
 
     if (numChannels == 1)
-        return weigh (0, channels[0][i]);
+    {
+        const float s = channels[0][i];
+        return weigh (0, std::isfinite (s) ? static_cast<double> (s) : 0.0);
+    }
 
     // Exact in double: sums and halves of two floats.
-    const double left = channels[0][i], right = channels[1][i];
+    const double left = std::isfinite (channels[0][i]) ? static_cast<double> (channels[0][i]) : 0.0;
+    const double right = std::isfinite (channels[1][i]) ? static_cast<double> (channels[1][i]) : 0.0;
     double level = weigh (0, 0.5 * (left + right)) + msLink * weigh (1, 0.5 * (left - right));
 
     // Any channels past the first two count as they are.
     for (int ch = 2; ch < numChannels; ++ch)
-        level = std::max (level, static_cast<double> (std::abs (channels[ch][i])));
+    {
+        const float s = channels[ch][i];
+        if (std::isfinite (s))
+            level = std::max (level, static_cast<double> (std::abs (s)));
+    }
     return level;
 }
 
@@ -85,7 +101,10 @@ void SlowStage::process (float* const* channels, int numChannels, int numSamples
 
 void SlowStage::process (float* const* channels, int numChannels, int numSamples, const float* keyLevel, double* gains) noexcept
 {
-    const double amount = std::clamp (settings.amount, 0.0, 1.0);
+    if (numSamples <= 0)
+        return;
+
+    const double amount = std::clamp (std::isfinite (settings.amount) ? settings.amount : 0.0, 0.0, 1.0);
     if (amount <= 0.0)
     {
         reset();
@@ -94,33 +113,38 @@ void SlowStage::process (float* const* channels, int numChannels, int numSamples
         return;
     }
 
-    const double adaptivity = std::clamp (settings.releaseAdaptivity, 0.0, 1.0);
+    const int usedChannels = (channels != nullptr && numChannels > 0) ? numChannels : 0;
+    const double adaptivity = std::clamp (std::isfinite (settings.releaseAdaptivity) ? settings.releaseAdaptivity : 0.0, 0.0, 1.0);
 
     for (int i = 0; i < numSamples; ++i)
     {
+        for (int ch = 0; ch < usedChannels; ++ch)
+            if (! std::isfinite (channels[ch][i]))
+                channels[ch][i] = 0.0f;
+
         double level = 0.0;
-        if (weightedDetection && numChannels > 0)
+        if (weightedDetection && usedChannels > 0)
         {
             // Filters that have been idle start from rest, not from stale state.
             if (splitBands && ! splittersFresh)
                 for (auto& splitter : splitters)
                     splitter.reset();
             splittersFresh = splitBands;
-            level = detectorLevel (channels, numChannels, i);
+            level = detectorLevel (channels, usedChannels, i);
         }
         else
         {
             float peak = 0.0f;
-            for (int ch = 0; ch < numChannels; ++ch)
+            for (int ch = 0; ch < usedChannels; ++ch)
                 peak = std::max (peak, std::abs (channels[ch][i]));
             level = peak;
             splittersFresh = false;
         }
 
-        if (keyLevel != nullptr)
+        if (keyLevel != nullptr && std::isfinite (keyLevel[i]))
             level = std::max (level, static_cast<double> (keyLevel[i]));
 
-        const double over = level > 0.0 ? std::max (0.0, std::log (level) - logCeiling) : 0.0;
+        const double over = (std::isfinite (level) && level > 0.0) ? std::max (0.0, std::log (level) - logCeiling) : 0.0;
 
         if (over > envelope)
         {
@@ -138,13 +162,19 @@ void SlowStage::process (float* const* channels, int numChannels, int numSamples
                 envelope = 0.0;
         }
 
+        if (! std::isfinite (envelope))
+        {
+            envelope = 0.0;
+            depthAverage = 0.0;
+        }
+
         const double gain = envelope > 0.0 ? std::exp (-amount * envelope) : 1.0;
         lastGain = static_cast<float> (gain);
         if (gains != nullptr)
             gains[i] = gain;
 
         if (envelope > 0.0)
-            for (int ch = 0; ch < numChannels; ++ch)
+            for (int ch = 0; ch < usedChannels; ++ch)
                 channels[ch][i] = static_cast<float> (channels[ch][i] * gain);
     }
 }
