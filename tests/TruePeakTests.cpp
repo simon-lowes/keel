@@ -339,3 +339,24 @@ TEST_CASE ("TruePeakInterpolator gives the same bits as one phase at a time", "[
     }
     CHECK (same);
 }
+
+TEST_CASE ("TruePeakStage handles detectFactor == 2 in tight mode without buffer overflow", "[engine][regression]")
+{
+    keel::TruePeakStage stage;
+    stage.prepare (48000.0, 2, 128, 2);
+    REQUIRE (stage.getDetectFactor() == 2);
+    const double ceiling = 0.7;
+    stage.setCeiling (ceiling);
+    stage.setTight (true);
+
+    std::mt19937 random (42);
+    auto buffer = keel::test::makeTorture (2, 8192, 48000.0, random);
+    keel::test::appendSilence (buffer, 1024);
+    keel::test::runInBlocks (stage, buffer, random, 128);
+
+    for (const auto& ch : buffer)
+        for (float sample : ch)
+            REQUIRE (std::isfinite (sample));
+    CHECK (keel::test::samplePeak (buffer) <= static_cast<float> (ceiling));
+    CHECK (stage.getSafetyCatches() == 0);
+}

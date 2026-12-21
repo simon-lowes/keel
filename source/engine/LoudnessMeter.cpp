@@ -22,12 +22,13 @@ std::array<LoudnessMeter::Biquad, 2> LoudnessMeter::kWeighting (double sampleRat
 {
     // Analogue prototypes of the BS.1770 filters, fitted to the standard's 48 kHz
     // coefficients (the published values; see the tests).
+    const double safeRate = (std::isfinite (sampleRate) && sampleRate >= 8000.0) ? std::min (sampleRate, 768000.0) : 48000.0;
     std::array<Biquad, 2> result {};
 
     {
         // Stage 1: high shelf, about +4 dB above 2 kHz (the head's acoustic effect).
         const double f0 = 1681.974450955533, gainDb = 3.999843853973347, q = 0.7071752369554196;
-        const double k = std::tan (std::numbers::pi * f0 / sampleRate);
+        const double k = std::tan (std::numbers::pi * std::min (f0, 0.45 * safeRate) / safeRate);
         const double vh = std::pow (10.0, gainDb / 20.0);
         const double vb = std::pow (vh, 0.4996667741545416);
         const double a0 = 1.0 + k / q + k * k;
@@ -40,7 +41,7 @@ std::array<LoudnessMeter::Biquad, 2> LoudnessMeter::kWeighting (double sampleRat
     {
         // Stage 2: the RLB high-pass at about 38 Hz.
         const double f0 = 38.13547087602444, q = 0.5003270373238773;
-        const double k = std::tan (std::numbers::pi * f0 / sampleRate);
+        const double k = std::tan (std::numbers::pi * std::min (f0, 0.45 * safeRate) / safeRate);
         const double a0 = 1.0 + k / q + k * k;
         result[1].b0 = 1.0;
         result[1].b1 = -2.0;
@@ -67,21 +68,27 @@ void LoudnessMeter::Histogram::clear() noexcept
 
 void LoudnessMeter::Histogram::add (double loudness, double meanPower) noexcept
 {
-    if (! (loudness > lowestBin)) // the absolute gate (also drops silence)
+    if (! std::isfinite (loudness) || ! std::isfinite (meanPower) || ! (loudness > lowestBin)) // the absolute gate (also drops silence)
         return;
-    const auto bin = std::min (numBins - 1, static_cast<int> ((loudness - lowestBin) / binWidth));
-    ++counts[static_cast<std::size_t> (bin)];
-    power[static_cast<std::size_t> (bin)] += meanPower;
+    const double scaled = std::floor ((loudness - lowestBin) / binWidth);
+    const auto bin = static_cast<std::size_t> (std::clamp (scaled, 0.0, static_cast<double> (numBins - 1)));
+    ++counts[bin];
+    power[bin] += meanPower;
 }
 
 double LoudnessMeter::toLoudness (double meanPower) noexcept
 {
-    return meanPower > 0.0 ? -0.691 + 10.0 * std::log10 (meanPower) : negativeInfinity;
+    return std::isfinite (meanPower) && meanPower > 0.0 ? -0.691 + 10.0 * std::log10 (meanPower) : negativeInfinity;
 }
 
 //==============================================================================
 void LoudnessMeter::prepare (double sampleRate, int numChannels)
 {
+    if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
+        sampleRate = 48000.0;
+    else
+        sampleRate = std::min (sampleRate, 768000.0);
+
     channelCount = std::max (numChannels, 1);
     hopLength = static_cast<std::size_t> (std::max (1L, std::lround (0.1 * sampleRate)));
     stepLength = static_cast<std::size_t> (std::max (1L, std::lround (0.01 * sampleRate)));
@@ -97,7 +104,7 @@ void LoudnessMeter::prepare (double sampleRate, int numChannels)
 void LoudnessMeter::setChannelWeight (int channel, double weight) noexcept
 {
     if (channel >= 0 && channel < channelCount)
-        weights[static_cast<std::size_t> (channel)] = weight;
+        weights[static_cast<std::size_t> (channel)] = (std::isfinite (weight) && weight >= 0.0) ? weight : 0.0;
 }
 
 void LoudnessMeter::reset() noexcept
@@ -130,6 +137,9 @@ void LoudnessMeter::resetIntegrated() noexcept
 
 void LoudnessMeter::process (const float* const* channels, int numChannels, int numSamples) noexcept
 {
+    if (channels == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const int used = std::min (numChannels, channelCount);
     const auto& s1 = coefficients[0];
     const auto& s2 = coefficients[1];
@@ -139,7 +149,8 @@ void LoudnessMeter::process (const float* const* channels, int numChannels, int 
         double energy = 0.0;
         for (int ch = 0; ch < used; ++ch)
         {
-            const float x = channels[ch][i];
+            const float raw = channels[ch][i];
+            const float x = std::isfinite (raw) ? raw : 0.0f;
             auto& z = state[static_cast<std::size_t> (ch)];
 
             // Two transposed direct-form II biquads.
@@ -151,7 +162,14 @@ void LoudnessMeter::process (const float* const* channels, int numChannels, int 
             z[2] = s2.b1 * y1 - s2.a1 * y2 + z[3];
             z[3] = s2.b2 * y1 - s2.a2 * y2;
 
-            energy += weights[static_cast<std::size_t> (ch)] * y2 * y2;
+            if (std::isfinite (y2))
+            {
+                energy += weights[static_cast<std::size_t> (ch)] * y2 * y2;
+            }
+            else
+            {
+                z.fill (0.0);
+            }
 
             samplePeak = std::max (samplePeak, std::abs (x));
             truePeak = std::max (truePeak, truePeakDetector.push (ch, x));

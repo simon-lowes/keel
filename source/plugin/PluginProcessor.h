@@ -114,6 +114,7 @@ private:
     LoudnessAim aim;
     int aimHopSamples = 4800, aimSamplesToHop = 4800;
     bool aimWasOn = false;
+    std::atomic<bool> aimHasTarget { false };
     void runAim (int numSamples) noexcept;
 
     std::atomic<float>* inputParam = nullptr;

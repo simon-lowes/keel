@@ -25,13 +25,21 @@ int LimiterChain::detectorIndex (int factor) noexcept
 
 void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockSize, double lookaheadSeconds, double maxHoldSeconds)
 {
+    if (! std::isfinite (newSampleRate) || newSampleRate < 8000.0)
+        newSampleRate = 48000.0;
+    else
+        newSampleRate = std::min (newSampleRate, 768000.0);
+
+    const double safeLookahead = (std::isfinite (lookaheadSeconds) && lookaheadSeconds > 0.0) ? lookaheadSeconds : 0.0;
+    const double safeMaxHold = (std::isfinite (maxHoldSeconds) && maxHoldSeconds > 0.0) ? maxHoldSeconds : 0.0;
+
     sampleRate = newSampleRate;
     channelCount = std::max (numChannels, 1);
     maxBlock = std::max (maxBlockSize, 1);
 
     // The look-ahead is a whole number of base-rate samples at every factor, so
     // the total latency is too.
-    maxLookaheadBase = std::max (1, static_cast<int> (std::lround (lookaheadSeconds * sampleRate)));
+    maxLookaheadBase = std::max (1, static_cast<int> (std::lround (safeLookahead * sampleRate)));
 
     dcFilter.prepare (sampleRate, channelCount);
     slowStage.prepare (sampleRate);
@@ -40,9 +48,9 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
     oversampler.prepare (channelCount, maxBlock, maxOversampling);
     keyOversampler.prepare (channelCount, maxBlock, maxOversampling);
     keyLevel.assign (static_cast<std::size_t> (maxBlock), 0.0f);
-    keyLimit.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 1.0f);
-    keyPeak.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 0.0f);
-    keyMono.assign (static_cast<std::size_t> (maxBlock * maxOversampling), 0.0);
+    keyLimit.assign (static_cast<std::size_t> (maxBlock) * maxOversampling, 1.0f);
+    keyPeak.assign (static_cast<std::size_t> (maxBlock) * maxOversampling, 0.0f);
+    keyMono.assign (static_cast<std::size_t> (maxBlock) * maxOversampling, 0.0);
     slowGains.assign (static_cast<std::size_t> (maxBlock), 1.0);
     keyScaled.assign (static_cast<std::size_t> (channelCount), std::vector<float> (static_cast<std::size_t> (maxBlock), 0.0f));
     keyRunning = false;
@@ -52,12 +60,12 @@ void LimiterChain::prepare (double newSampleRate, int numChannels, int maxBlockS
         const double rate = sampleRate * (1 << i);
         const double lookahead = static_cast<double> (maxLookaheadBase << i) / rate;
         // Oversampled by 2^i, the signal (base band) moves at most pi / 2^i per sample.
-        peakStages[static_cast<std::size_t> (i)].prepare (rate, channelCount, lookahead, maxHoldSeconds, 3.141592653589793 / (1 << i));
+        peakStages[static_cast<std::size_t> (i)].prepare (rate, channelCount, lookahead, safeMaxHold, 3.141592653589793 / (1 << i));
     }
 
     constexpr std::array<int, 4> detectorFactors { 1, 4, 8, 16 };
     for (std::size_t i = 0; i < safetyStages.size(); ++i)
-        safetyStages[i].prepare (sampleRate, channelCount, maxBlock, detectorFactors[i], maxHoldSeconds);
+        safetyStages[i].prepare (sampleRate, channelCount, maxBlock, detectorFactors[i], safeMaxHold);
 
     applySettings (true);
 }
@@ -94,11 +102,17 @@ Dither::Shape LimiterChain::ditherShapeFor (const Settings& s) noexcept
 
 void LimiterChain::setSettings (const Settings& newSettings) noexcept
 {
-    const bool structural = newSettings.oversampling != settings.oversampling
-                         || newSettings.truePeak != settings.truePeak
-                         || (newSettings.truePeak && newSettings.truePeakFactor != settings.truePeakFactor)
-                         || lookaheadFor (newSettings) != lookaheadFor (settings);
-    settings = newSettings;
+    Settings normalized = newSettings;
+    normalized.oversampling = 1 << factorIndex (normalized.oversampling);
+    normalized.truePeakFactor = std::clamp (normalized.truePeakFactor, 4, 16);
+    if (peak != nullptr && normalized == settings)
+        return;
+
+    const bool structural = normalized.oversampling != settings.oversampling
+                         || normalized.truePeak != settings.truePeak
+                         || (normalized.truePeak && normalized.truePeakFactor != settings.truePeakFactor)
+                         || lookaheadFor (normalized) != lookaheadFor (settings);
+    settings = normalized;
     applySettings (structural || peak == nullptr);
 }
 
@@ -217,6 +231,9 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
 
 void LimiterChain::process (float* const* channels, int numChannels, int numSamples, const float* const* key, int keyChannels) noexcept KEEL_NONBLOCKING
 {
+    if (channels == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const int used = std::min (numChannels, channelCount);
     float* pointers[16];
     const int pointerCount = std::min (used, 16);
@@ -227,14 +244,20 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
     if (keyed && ! keyRunning)
         keyOversampler.reset();
     keyRunning = keyed;
-    const float keyGain = static_cast<float> (std::max (0.0, settings.keyGain));
+    const float keyGain = std::isfinite (settings.keyGain) ? static_cast<float> (std::max (0.0, settings.keyGain)) : 1.0f;
     const float* keyPointers[16];
 
     for (int start = 0; start < numSamples; start += maxBlock)
     {
         const int count = std::min (maxBlock, numSamples - start);
         for (int ch = 0; ch < pointerCount; ++ch)
+        {
             pointers[ch] = channels[ch] + start;
+            float* data = pointers[ch];
+            for (int i = 0; i < count; ++i)
+                if (! std::isfinite (data[i]))
+                    data[i] = 0.0f;
+        }
 
         dcFilter.process (pointers, pointerCount, count);
 
@@ -248,7 +271,11 @@ void LimiterChain::process (float* const* channels, int numChannels, int numSamp
                 const float* in = key[ch] + start;
                 float* scaled = keyScaled[static_cast<std::size_t> (ch)].data();
                 for (int i = 0; i < count; ++i)
-                    scaled[i] = in[i] * keyGain;
+                {
+                    const float sample = std::isfinite (in[i]) ? in[i] : 0.0f;
+                    const float product = sample * keyGain;
+                    scaled[i] = std::isfinite (product) ? product : 0.0f;
+                }
                 keyPointers[ch] = scaled;
             }
             for (int i = 0; i < count; ++i)

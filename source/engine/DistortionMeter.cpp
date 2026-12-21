@@ -93,6 +93,11 @@ double DistortionMeter::bandMagnitudeAt (double hz) const noexcept
 
 void DistortionMeter::prepare (double sampleRate, int numChannels)
 {
+    if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
+        sampleRate = 48000.0;
+    else
+        sampleRate = std::min (sampleRate, 768000.0);
+
     rate = sampleRate;
     channelCount = std::max (numChannels, 1);
     hopLength = static_cast<std::size_t> (std::max (1L, std::lround (hopSeconds * sampleRate)));
@@ -142,6 +147,9 @@ double DistortionMeter::toDb (double residual, double fitted) noexcept
 
 void DistortionMeter::process (const float* const* reference, const float* const* output, int numChannels, int numSamples) noexcept
 {
+    if (reference == nullptr || output == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const int channels = std::min (numChannels, channelCount);
     int i = 0;
 
@@ -206,7 +214,9 @@ void DistortionMeter::processChannels (const float* const* reference, const floa
     {
         for (int j = 0; j < count; ++j)
         {
-            Pair v = make (x[j][t], y[j][t]);
+            const double rx = std::isfinite (x[j][t]) ? static_cast<double> (x[j][t]) : 0.0;
+            const double ry = std::isfinite (y[j][t]) ? static_cast<double> (y[j][t]) : 0.0;
+            Pair v = make (rx, ry);
             for (int k = 0; k < bandSections; ++k)
             {
                 Pair& s1 = state[j][2 * k];
@@ -217,6 +227,12 @@ void DistortionMeter::processChannels (const float* const* reference, const floa
                 v = out;
             }
             const double a = lane0 (v), b = lane1 (v);
+            if (! std::isfinite (a) || ! std::isfinite (b))
+            {
+                for (int k = 0; k < 2 * bandSections; ++k)
+                    state[j][k] = splat (0.0);
+                continue;
+            }
             const double e = b - g0[j] * a;
             xx[j] += a * a;
             ee[j] += e * e;
@@ -242,24 +258,28 @@ void DistortionMeter::finishHop() noexcept
     for (auto& c : channelState)
     {
         auto& s = c.sums;
-        if (s.xx > 0.0)
+        if (std::isfinite (s.xx) && s.xx > 0.0 && std::isfinite (s.ex) && std::isfinite (s.ee))
         {
             // Best gain g = g0 + ex / xx; what's left: ee - ex^2 / xx.
             const double delta = s.ex / s.xx;
             const double gain = c.previousGain + delta;
-            fitted += gain * gain * s.xx;
-            residual += std::max (0.0, s.ee - s.ex * delta);
-            c.previousGain = gain;
+            if (std::isfinite (gain))
+            {
+                fitted += gain * gain * s.xx;
+                residual += std::max (0.0, s.ee - s.ex * delta);
+                c.previousGain = gain;
+            }
         }
-        else
+        else if (std::isfinite (s.ee))
             residual += s.ee;
-        outputPower += s.yy;
+        if (std::isfinite (s.yy))
+            outputPower += s.yy;
         s = {};
     }
     samplesInHop = 0;
 
     const double meanSquare = outputPower / (static_cast<double> (hopLength) * static_cast<double> (channelState.size()));
-    if (meanSquare < gateMeanSquare)
+    if (! std::isfinite (meanSquare) || meanSquare < gateMeanSquare || ! std::isfinite (residual) || ! std::isfinite (fitted))
         residual = fitted = 0.0; // silence: no reading
     else
     {

@@ -7,6 +7,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -205,4 +206,60 @@ TEST_CASE ("Maximum readings reset with the integrated reading", "[engine][ebu]"
     feed (meter, 48000.0, { { -30.0, 5.0 } });
     CHECK_THAT (meter.getMaxMomentary(), WithinAbs (-30.0, 0.1));
     CHECK_THAT (meter.getMaxShortTerm(), WithinAbs (-30.0, 0.1));
+}
+
+TEST_CASE ("LoudnessMeter handles non-finite samples at hop boundaries without crashing or latching NaN", "[engine][regression]")
+{
+    keel::LoudnessMeter meter;
+    meter.prepare (48000.0, 2);
+
+    // Inject +Inf on the exact final sample of the 4th 100 ms hop (sample 4800 * 4 - 1),
+    // plus -Inf and NaN in subsequent blocks.
+    constexpr int fourHops = 4800 * 4;
+    std::vector<float> left (fourHops, 0.0f), right (fourHops, 0.0f);
+    left[fourHops - 1] = std::numeric_limits<float>::infinity();
+    right[fourHops - 1] = -std::numeric_limits<float>::infinity();
+    const float* channels[] = { left.data(), right.data() };
+    meter.process (channels, 2, fourHops);
+
+    std::fill (left.begin(), left.end(), std::numeric_limits<float>::quiet_NaN());
+    std::fill (right.begin(), right.end(), std::numeric_limits<float>::infinity());
+    meter.process (channels, 2, fourHops);
+
+    CHECK_FALSE (std::isnan (meter.getMomentary()));
+    CHECK_FALSE (std::isnan (meter.getShortTerm()));
+    CHECK_FALSE (std::isnan (meter.getIntegrated()));
+    CHECK_FALSE (std::isnan (meter.getLoudnessRange()));
+    CHECK_FALSE (std::isnan (meter.getTruePeakDb()));
+    CHECK_FALSE (std::isnan (meter.getSamplePeakDb()));
+
+    // Subsequent valid audio must still measure accurately (biquads not latched to NaN).
+    feed (meter, 48000.0, { { -23.0, 0.5 } });
+    meter.resetIntegrated();
+    feed (meter, 48000.0, { { -23.0, 5.0 } });
+    CHECK_THAT (meter.getMomentary(), WithinAbs (-23.0, 0.1));
+    CHECK_THAT (meter.getIntegrated(), WithinAbs (-23.0, 0.1));
+}
+
+TEST_CASE ("LoudnessMeter validates invalid sample rates without producing NaN coefficients", "[engine][regression]")
+{
+    for (double badRate : { 0.0, -48000.0, 100.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity() })
+    {
+        const auto coeff = keel::LoudnessMeter::kWeighting (badRate);
+        for (const auto& s : coeff)
+        {
+            CHECK (std::isfinite (s.b0));
+            CHECK (std::isfinite (s.b1));
+            CHECK (std::isfinite (s.b2));
+            CHECK (std::isfinite (s.a1));
+            CHECK (std::isfinite (s.a2));
+        }
+
+        keel::LoudnessMeter meter;
+        meter.prepare (badRate, 2);
+        std::vector<float> left (4800, 0.1f), right (4800, 0.1f);
+        const float* channels[] = { left.data(), right.data() };
+        meter.process (channels, 2, 4800);
+        CHECK_FALSE (std::isnan (meter.getMomentary()));
+    }
 }

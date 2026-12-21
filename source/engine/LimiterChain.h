@@ -137,6 +137,8 @@ public:
         // With shaping on: 0 gentle (first-order, how Keel always shaped), 1 hearing
         // (follows the threshold of hearing; see Dither).
         int ditherShape = 0;
+
+        bool operator== (const Settings&) const = default;
     };
 
     /** How far under the ceiling the limiter aims when dither is on, in LSBs:

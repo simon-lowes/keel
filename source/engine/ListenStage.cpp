@@ -27,6 +27,11 @@ namespace
 
 void ListenStage::prepare (double newSampleRate, int numChannels, int maxBlockSize, int maxDelaySamples)
 {
+    if (! std::isfinite (newSampleRate) || newSampleRate < 8000.0)
+        newSampleRate = 48000.0;
+    else
+        newSampleRate = std::min (newSampleRate, 768000.0);
+
     sampleRate = newSampleRate;
     channelCount = std::max (numChannels, 1);
     maxBlock = std::max (maxBlockSize, 1);
@@ -78,6 +83,9 @@ void ListenStage::resetIntegrated() noexcept
 
 void ListenStage::captureDry (const float* const* input, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING
 {
+    if (input == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
     const int n = std::min (numSamples, maxBlock);
     for (int ch = 0; ch < channelCount; ++ch)
     {
@@ -110,8 +118,11 @@ double ListenStage::previewGainFor (double loudness, double truePeakDb, double t
 
 void ListenStage::render (float* const* wet, int numChannels, int numSamples, int delaySamples, const Settings& settings) noexcept KEEL_NONBLOCKING
 {
+    if (numSamples <= 0)
+        return;
+
     const int n = std::min (numSamples, maxBlock);
-    const int channels = std::min (numChannels, channelCount);
+    const int channels = (wet != nullptr && numChannels > 0) ? std::min (numChannels, channelCount) : 0;
     const int delay = std::clamp (delaySamples, 0, maxDelay);
 
     // The input, lined up with the processed output.
@@ -133,7 +144,8 @@ void ListenStage::render (float* const* wet, int numChannels, int numSamples, in
     writePos = (writePos + n) % ringSize;
 
     inputMeter.process (dryPointers.data(), channelCount, n);
-    outputMeter.process (wet, channels, n);
+    if (channels > 0)
+        outputMeter.process (wet, channels, n);
 
     // Input and output stop lining up while a latency change works through.
     if (delay != lastDelay)
@@ -159,7 +171,8 @@ void ListenStage::render (float* const* wet, int numChannels, int numSamples, in
         referenceDc.process (referencePointers.data(), channelCount, n);
         measuredInput = referencePointers.data();
     }
-    distortionMeter.process (measuredInput, wet, channels, n);
+    if (channels > 0)
+        distortionMeter.process (measuredInput, wet, channels, n);
 
     // Loudness match and preview gain, smoothed over the meters' steps.
     const double blockCoefficient = std::min (1.0, levelCoefficient * n);

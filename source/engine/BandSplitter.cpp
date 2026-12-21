@@ -8,7 +8,9 @@ namespace keel
 
 void BandSplitter::Svf::setCutoff (double hz, double rate) noexcept
 {
-    g = std::tan (3.141592653589793 * std::min (hz, 0.45 * rate) / rate);
+    const double safeRate = (std::isfinite (rate) && rate > 0.0) ? rate : 48000.0;
+    const double safeHz = (std::isfinite (hz) && hz > 0.0) ? hz : lowCrossoverHz;
+    g = std::tan (3.141592653589793 * std::min (safeHz, 0.45 * safeRate) / safeRate);
 }
 
 double BandSplitter::Svf::process (double x, double& high) noexcept
@@ -23,6 +25,11 @@ double BandSplitter::Svf::process (double x, double& high) noexcept
 
 void BandSplitter::prepare (double sampleRate) noexcept
 {
+    if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
+        sampleRate = 48000.0;
+    else
+        sampleRate = std::min (sampleRate, 768000.0);
+
     for (auto* f : { &lowA, &lowLp, &lowHp })
         f->setCutoff (lowCrossoverHz, sampleRate);
     for (auto* f : { &highA, &highLp, &highHp })
@@ -40,6 +47,9 @@ void BandSplitter::reset() noexcept
 
 BandSplitter::Bands BandSplitter::process (double x) noexcept
 {
+    if (! std::isfinite (x))
+        x = 0.0;
+
     // Lower crossover: the first section gives both outputs, each cascaded once more.
     double hp = 0.0, unused = 0.0;
     const double lp = lowA.process (x, hp);
@@ -63,6 +73,12 @@ double BandSplitter::weightFactor (double x, double lowWeight, double midWeight,
     lowPower = c * lowPower + (1.0 - c) * b.low * b.low;
     midPower = c * midPower + (1.0 - c) * b.mid * b.mid;
     highPower = c * highPower + (1.0 - c) * b.high * b.high;
+
+    if (! std::isfinite (lowPower) || ! std::isfinite (midPower) || ! std::isfinite (highPower))
+    {
+        reset();
+        return 1.0;
+    }
 
     if (lowWeight == 1.0 && midWeight == 1.0 && highWeight == 1.0)
         return 1.0;

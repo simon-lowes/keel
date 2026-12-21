@@ -45,6 +45,11 @@ double Dither::thresholdInQuietDb (double frequency) noexcept
 
 std::array<double, Dither::hearingOrder> Dither::designHearingFilter (double sampleRate) noexcept
 {
+    if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
+        sampleRate = 48000.0;
+    else
+        sampleRate = std::min (sampleRate, 768000.0);
+
     constexpr int gridSize = 2048;
     constexpr double pi = 3.141592653589793;
 
@@ -116,11 +121,12 @@ double Dither::nextUniform (int channel) noexcept
 
 void Dither::process (float* const* channels, int numChannels, int numSamples, double ceiling) noexcept
 {
-    if (wordBits == 0)
+    if (wordBits == 0 || channels == nullptr || numChannels <= 0 || numSamples <= 0)
         return;
 
     // The largest level on the grid at or under the ceiling.
-    const double top = std::floor (ceiling / lsb) * lsb;
+    const double safeCeiling = std::isfinite (ceiling) ? std::max (0.0, ceiling) : 1.0;
+    const double top = std::max (0.0, std::floor (safeCeiling / lsb) * lsb);
     const int used = std::min (numChannels, maxChannels);
 
     if (shape == Shape::hearing)
@@ -136,12 +142,16 @@ void Dither::process (float* const* channels, int numChannels, int numSamples, d
         double& e = error[static_cast<std::size_t> (ch)];
         for (int i = 0; i < numSamples; ++i)
         {
-            const double wanted = static_cast<double> (x[i]) - (shaping ? e : 0.0);
+            const double sample = std::isfinite (x[i]) ? static_cast<double> (x[i]) : 0.0;
+            if (! std::isfinite (e))
+                e = 0.0;
+            const double wanted = sample - (shaping ? e : 0.0);
             const double tpdf = (nextUniform (ch) + nextUniform (ch)) * lsb;
             double y = std::round ((wanted + tpdf) / lsb) * lsb;
-            y = std::clamp (y, -top, top);
+            y = std::isfinite (y) ? std::clamp (y, -top, top) : 0.0;
             // Bounded, so a clamp can never wind the feedback up.
-            e = std::clamp (y - wanted, -1.5 * lsb, 1.5 * lsb);
+            const double err = y - wanted;
+            e = std::isfinite (err) ? std::clamp (err, -1.5 * lsb, 1.5 * lsb) : 0.0;
             x[i] = static_cast<float> (y);
         }
     }
@@ -161,15 +171,25 @@ void Dither::processHearing (float* const* channels, int numChannels, int numSam
             double feedback = 0.0;
             for (int k = 0; k < hearingOrder; ++k)
                 feedback += hearingTaps[static_cast<std::size_t> (k)] * past[static_cast<std::size_t> ((pos + k) % hearingOrder)];
-            feedback = std::clamp (feedback, -limit, limit);
+            if (! std::isfinite (feedback))
+            {
+                past.fill (0.0);
+                feedback = 0.0;
+            }
+            else
+            {
+                feedback = std::clamp (feedback, -limit, limit);
+            }
 
-            const double wanted = static_cast<double> (x[i]) + feedback;
+            const double sample = std::isfinite (x[i]) ? static_cast<double> (x[i]) : 0.0;
+            const double wanted = sample + feedback;
             const double tpdf = (nextUniform (ch) + nextUniform (ch)) * lsb;
             double y = std::round ((wanted + tpdf) / lsb) * lsb;
-            y = std::clamp (y, -top, top);
+            y = std::isfinite (y) ? std::clamp (y, -top, top) : 0.0;
 
             pos = (pos + hearingOrder - 1) % hearingOrder;
-            past[static_cast<std::size_t> (pos)] = std::clamp (y - wanted, -1.5 * lsb, 1.5 * lsb);
+            const double err = y - wanted;
+            past[static_cast<std::size_t> (pos)] = std::isfinite (err) ? std::clamp (err, -1.5 * lsb, 1.5 * lsb) : 0.0;
             x[i] = static_cast<float> (y);
         }
     }

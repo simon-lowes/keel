@@ -95,5 +95,5 @@ Name: "{group}\Third-party licences"; Filename: "{app}\Third-party licences.txt"
 Name: "{group}\Uninstall Keel"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\Keel.exe"; Description: "Open Keel now"; Flags: nowait postinstall skipifsilent; Components: app
-Filename: "{app}\User guide.html"; Description: "Read the user guide"; Flags: shellexec nowait postinstall skipifsilent unchecked
+Filename: "{app}\Keel.exe"; Description: "Open Keel now"; Flags: nowait postinstall skipifsilent runasoriginaluser; Components: app
+Filename: "{app}\User guide.html"; Description: "Read the user guide"; Flags: shellexec nowait postinstall skipifsilent unchecked runasoriginaluser
