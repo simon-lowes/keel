@@ -4,6 +4,7 @@
 #include "LoudnessAim.h"
 #include "ListenStage.h"
 #include "Macros.h"
+#include "SettingsHistory.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -23,7 +24,12 @@ public:
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) KEEL_NONBLOCKING override;
+
+    /** The host's bypass: the untouched input, still delayed by the reported latency
+        (JUCE's default passes it early, out of step with every other track). */
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) KEEL_NONBLOCKING override;
     using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -43,6 +49,9 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState parameters;
+
+    /** Undo, redo and the A and B settings (message thread). */
+    SettingsHistory settingsHistory;
 
     /** Written into saved state; bump when the state's layout changes (parameter
         values themselves are always read by ID, so adding parameters needs no bump). */
@@ -101,6 +110,10 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override;
+
+    /** Both of the host's calls: the chain runs either way, so its state, the meters and
+        the latency carry straight on when bypass is switched. */
+    void processAll (juce::AudioBuffer<float>&, bool bypassed) noexcept KEEL_NONBLOCKING;
     ListenStage::Settings readListenSettings (float inputGainNow) const noexcept;
     void publishMeters (float gainReduction) noexcept;
 

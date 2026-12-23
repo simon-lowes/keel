@@ -24,6 +24,9 @@ namespace keel
       big services normalise: louder masters are turned down; quieter ones are
       turned up only as far as the true peak allows (peakLimitDb, -1 dBTP).
 
+    - Bypass (the host's): the input exactly as it came in, delayed by the latency
+      the host compensates for, whatever the mode or preview.
+
     Switches fade over about 10 ms, so they never click. The stage also meters the
     aligned input and the output (before any listening gain), so the output meter
     always shows the real master, and reads the master's distortion against the
@@ -53,6 +56,7 @@ public:
         double peakLimitDb = -1.0;
         double inputGain = 1.0; // linear, for Delta
         bool dcFilter = false;  // the chain's DC filter is on (for the distortion reading only)
+        bool bypass = false;    // the host's bypass: overrides mode and preview
     };
 
     void prepare (double sampleRate, int numChannels, int maxBlockSize, int maxDelaySamples);

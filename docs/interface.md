@@ -3,15 +3,15 @@
 ## Layout
 
 - **Top bar:** what you hear (Output, Compare, Delta), the streaming preview
-  (Off, −14 LUFS, −16 LUFS, Custom) and the exact latency in samples and
-  milliseconds, as reported to the host.
+  (Off, −14 LUFS, −16 LUFS, Custom), undo and redo, and the A and B settings.
 - **Main:** Input, Ceiling, True peak with its detection grid and Tight,
   Fine peaks, oversampling, DC filter, and the three macros.
 - **Meters:** ten seconds of gain-reduction history; momentary, short-term
   and integrated loudness, loudness range, true peak, current reduction and
   the input's short-term loudness. They always show the real master, whatever
   is being listened to. A warning appears when the true peak is above
-  −1 dBTP.
+  −1 dBTP. The exact latency in samples and milliseconds, as reported to the
+  host, is beneath them.
 - **What limiting costs** (beside the meters): *Gained* is short-term loudness
   out minus in, in LU. *Distortion* is what a fixed gain can't explain: each
   100 ms the lined-up input is fitted to the output with its best single gain,
@@ -50,6 +50,21 @@ them, so automation and sessions stay simple.
 | Low-end Stability | Low-end hold and low-band link towards 100%, bass detection down by up to 6 dB | Hold and link towards 0%, bass detection up by up to 6 dB |
 | Edge | More clip balance, harder knee | Less clip balance, softer knee |
 
+## Undo, A and B (`source/plugin/SettingsHistory.h`)
+
+- An undo step is a gesture: what a person does with a control, in Keel or in
+  the host's own view. It holds only the parameters the gesture touched, so
+  undoing never disturbs automation on another. A style is one step; so are
+  quick turns of one knob (within 0.5 s, as a mouse wheel sends them).
+- Aim's own moves of Input are not steps; undoing the Aim switch restores the
+  Input it started from.
+- A and B cover every parameter but listening, the preview and the Delivery
+  Check, and keep separate undo histories.
+- The set not playing is saved as an `OtherSet` child of the state, by parameter
+  ID and in real units, and only once B has been used: until then a session is
+  written exactly as before. An earlier Keel ignores the child and plays the set
+  that was playing.
+
 ## Listening (`source/engine/ListenStage.h`)
 
 - **Compare** plays the input, delayed by the latency so it lines up, at the
@@ -59,6 +74,11 @@ them, so automation and sessions stay simple.
   Silent at zero gain reduction (tested in every oversampling mode).
 - **Streaming preview** turns louder masters down to the target and quieter
   ones up only as far as −1 dBTP allows.
+- **Host bypass** plays the input untouched (bit for bit once faded in), delayed
+  by the reported latency, whatever the listening mode, so a bypassed Keel stays
+  in time with every other track. The chain keeps running underneath: switching
+  either way fades over about 10 ms, the meters go on showing the master, and
+  Aim waits.
 - Switching fades over about 10 ms. Output mode is bit-identical to the master.
 
 `keel_plugin_tests "[snapshot]"` writes `keel-editor.png` (a picture of the

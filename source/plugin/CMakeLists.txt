@@ -66,6 +66,7 @@ target_sources(Keel PRIVATE
     LookAndFeel.cpp
     PluginEditor.cpp
     PluginProcessor.cpp
+    SettingsHistory.cpp
     Styles.cpp)
 
 target_compile_definitions(Keel PUBLIC

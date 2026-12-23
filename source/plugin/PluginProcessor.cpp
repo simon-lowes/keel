@@ -239,7 +239,8 @@ KeelProcessor::KeelProcessor()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
                           .withInput ("Side-chain", juce::AudioChannelSet::stereo(), false)),
-      parameters (*this, nullptr, "Keel", createLayout())
+      parameters (*this, nullptr, "Keel", createLayout()),
+      settingsHistory (*this)
 {
     inputParam = parameters.getRawParameterValue (inputId.getParamID());
     ceilingParam = parameters.getRawParameterValue (ceilingId.getParamID());
@@ -362,6 +363,7 @@ void KeelProcessor::applyAim()
     if (! std::isfinite (wanted) || std::abs (wanted - inputParam->load()) <= 0.005f)
         return;
     auto* parameter = parameters.getParameter (inputId.getParamID());
+    const SettingsHistory::Unrecorded quiet (settingsHistory);
     parameter->beginChangeGesture();
     parameter->setValueNotifyingHost (parameter->convertTo0to1 (wanted));
     parameter->endChangeGesture();
@@ -458,6 +460,16 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
 void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) KEEL_NONBLOCKING
 {
+    processAll (buffer, false);
+}
+
+void KeelProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) KEEL_NONBLOCKING
+{
+    processAll (buffer, true);
+}
+
+void KeelProcessor::processAll (juce::AudioBuffer<float>& buffer, bool bypassed) noexcept KEEL_NONBLOCKING
+{
     juce::ScopedNoDenormals noDenormals;
 
     // The main bus only: with a side-chain connected, the host's buffer also holds the key.
@@ -501,13 +513,14 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         return;
 
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
-    const auto listenSettings = readListenSettings (inputGain.getTargetValue());
+    auto listenSettings = readListenSettings (inputGain.getTargetValue());
+    listenSettings.bypass = bypassed;
     auto* const* channels = main.getArrayOfWritePointers();
     float* chunk[16];
     const float* keyChunk[16];
     float deepest = 0.0f;
     const int used = juce::jmin (numChannels, 16);
-    const bool aimOn = aimWasOn;
+    const bool aimOn = aimWasOn && ! bypassed; // Aim waits while nobody hears what it does
 
     for (int start = 0; start < numSamples;)
     {
@@ -589,6 +602,7 @@ void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
     state.setProperty ("stateVersion", stateVersion, nullptr);
+    settingsHistory.save (state);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -621,6 +635,7 @@ void KeelProcessor::setStateInformation (const void* data, int sizeInBytes)
                 }
             }
 
+            settingsHistory.load (tree);
             parameters.replaceState (tree);
             aimHasTarget.store (false);
             aimGainDb.store (inputParam->load());

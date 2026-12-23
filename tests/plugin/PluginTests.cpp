@@ -1578,3 +1578,125 @@ TEST_CASE ("Corrupt, empty or foreign state never crashes or overwrites paramete
     CHECK_THAT (value (processor, keel::ids::input), WithinAbs (7.25, 1.0e-4));
     CHECK_THAT (value (processor, keel::ids::ceiling), WithinAbs (-2.5, 1.0e-4));
 }
+
+namespace
+{
+    /** Repeatable noise well over the ceiling, so the limiter is always at work. */
+    std::vector<float> loudNoise (int samples)
+    {
+        juce::Random random (20261223);
+        std::vector<float> noise (static_cast<std::size_t> (samples));
+        for (auto& v : noise)
+            v = 3.0f * (random.nextFloat() - 0.5f);
+        return noise;
+    }
+
+    /** Plays `input` through both channels (the right at half level), bypassed from `from` to `to`. */
+    std::vector<float> playBypassing (keel::KeelProcessor& p, const std::vector<float>& input, int from, int to, int blockSize = 256)
+    {
+        std::vector<float> output;
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        for (int start = 0; start + blockSize <= static_cast<int> (input.size()); start += blockSize)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                buffer.setSample (0, i, input[static_cast<std::size_t> (start + i)]);
+                buffer.setSample (1, i, 0.5f * input[static_cast<std::size_t> (start + i)]);
+            }
+            if (start >= from && start < to)
+                p.processBlockBypassed (buffer, midi);
+            else
+                p.processBlock (buffer, midi);
+            output.insert (output.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + blockSize);
+        }
+        return output;
+    }
+}
+
+TEST_CASE ("Host bypass plays the untouched input at the reported latency, in every mode", "[plugin][bypass]")
+{
+    const auto input = loudNoise (256 * 200);
+
+    for (int oversampling = 0; oversampling < 6; ++oversampling)
+        for (float listening : { 0.0f, 1.0f, 2.0f })
+        {
+            INFO ("oversampling " << oversampling << ", listening " << listening);
+            keel::KeelProcessor processor;
+            set (processor, keel::ids::oversampling, static_cast<float> (oversampling));
+            set (processor, keel::ids::listen, listening);
+            set (processor, keel::ids::preview, 1.0f);
+            set (processor, keel::ids::input, 6.0f);
+            prepare (processor, 256);
+            const int latency = processor.getLatencySamples();
+            REQUIRE (latency > 0);
+
+            // The fade lands exactly on its target after about 160 ms (30 blocks).
+            const auto output = playBypassing (processor, input, 256 * 40, 256 * 200);
+            int wrong = 0;
+            for (std::size_t i = 256 * 80; i < output.size(); ++i)
+                wrong += output[i] != input[i - static_cast<std::size_t> (latency)];
+            CHECK (wrong == 0);
+        }
+}
+
+TEST_CASE ("Coming back from bypass carries on as if it had never been switched", "[plugin][bypass]")
+{
+    const auto input = loudNoise (256 * 240);
+    const auto run = [&input] (int from, int to)
+    {
+        keel::KeelProcessor processor;
+        prepare (processor, 256);
+        return playBypassing (processor, input, from, to);
+    };
+    const auto never = run (0, 0), bypassed = run (256 * 60, 256 * 120);
+
+    int before = 0, after = 0;
+    for (std::size_t i = 0; i < never.size(); ++i)
+    {
+        if (i < 256 * 60)
+            before += never[i] != bypassed[i];
+        else if (i >= 256 * 160)
+            after += never[i] != bypassed[i];
+    }
+    CHECK (before == 0);
+    CHECK (after == 0);
+}
+
+TEST_CASE ("Switching bypass fades rather than clicks", "[plugin][bypass]")
+{
+    // A steady tone 6 dB over: limited and untouched versions differ only in level, so any
+    // step between neighbouring samples beyond the louder one's own slope is a click.
+    std::vector<float> input (256 * 240);
+    for (std::size_t i = 0; i < input.size(); ++i)
+        input[i] = 1.8f * static_cast<float> (std::sin (2.0 * std::numbers::pi * 100.0 * static_cast<double> (i) / rate));
+
+    keel::KeelProcessor processor;
+    prepare (processor, 256);
+    const auto output = playBypassing (processor, input, 256 * 100, 256 * 160);
+
+    const double slope = 1.8 * 2.0 * std::numbers::pi * 100.0 / rate;
+    double steepest = 0.0;
+    for (std::size_t i = 256 * 20; i < output.size(); ++i)
+        steepest = std::max (steepest, static_cast<double> (std::abs (output[i] - output[i - 1])));
+    CHECK (steepest < 1.2 * slope);
+}
+
+TEST_CASE ("Aim holds still while the host bypasses Keel", "[plugin][bypass][aim]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::aim, 1.0f);
+    set (processor, keel::ids::aimTarget, -9.0f);
+    prepare (processor, 256);
+
+    std::vector<float> quiet = loudNoise (256 * 800);
+    for (auto& v : quiet)
+        v *= 0.05f;
+    playBypassing (processor, quiet, 0, 256 * 800);
+    processor.applyAim();
+    CHECK (value (processor, keel::ids::input) == 0.0f);
+
+    playBypassing (processor, quiet, 0, 0);
+    processor.applyAim();
+    CHECK (value (processor, keel::ids::input) > 0.0f);
+}

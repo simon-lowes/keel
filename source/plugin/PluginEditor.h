@@ -32,8 +32,9 @@ namespace keel
     };
 
     /** Keel's interface. Along the top: what you hear (Output, Compare, Delta),
-        the streaming preview and the exact latency. Below: input, ceiling and true
-        peak, the macros, and the meters with the gain-reduction history. The
+        the streaming preview, undo and redo, and the A and B settings. Below: input,
+        ceiling and true peak, the macros, and the meters with the gain-reduction
+        history and the exact latency. The
         Advanced panel opens beneath with every detailed control; where a macro
         has moved one, a gold arc shows where it now sits. The bar along the bottom
         explains whatever control the mouse is over. */
@@ -47,6 +48,7 @@ namespace keel
         void resized() override;
         void mouseEnter (const juce::MouseEvent&) override;
         void mouseExit (const juce::MouseEvent&) override;
+        bool keyPressed (const juce::KeyPress&) override;
 
         static constexpr int editorWidth = 940, compactHeight = 440, advancedHeight = 730;
 
@@ -69,6 +71,10 @@ namespace keel
         juce::String helpText() const { return help.getText(); }
         juce::String latencyText() const { return latency.getText(); }
         juce::TextButton& listenButton (int mode) noexcept { return listenButtons[static_cast<std::size_t> (mode)]; }
+        juce::TextButton& setButton (int set) noexcept { return setButtons[static_cast<std::size_t> (set)]; }
+        juce::TextButton& undoControl() noexcept { return undoButton; }
+        juce::TextButton& redoControl() noexcept { return redoButton; }
+        juce::TextButton& copyControl() noexcept { return copyButton; }
         GainReductionHistory& history() noexcept { return grHistory; }
         juce::Component& costReadouts() noexcept { return costHover; }
         juce::ComboBox& styleBox() noexcept { return style; }
@@ -119,6 +125,8 @@ namespace keel
         std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 3> customDeliveryAttachments;
         juce::Label styleExplanation;
         juce::TextButton advancedButton { "Advanced" }, resetButton { "Reset" };
+        juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, copyButton { "Copy" };
+        std::array<juce::TextButton, 2> setButtons { juce::TextButton { "A" }, juce::TextButton { "B" } };
         juce::Label latency, listenStatus, warning, help;
         GainReductionHistory grHistory;
         juce::Component costHover; // transparent: carries the readouts' help text

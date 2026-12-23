@@ -204,6 +204,11 @@ void ListenStage::render (float* const* wet, int numChannels, int numSamples, in
             dryTarget = settings.inputGain;
             break;
     }
+    if (settings.bypass)
+    {
+        wetTarget = 0.0;
+        dryTarget = 1.0;
+    }
 
     // The master untouched: nothing to do.
     if (wetGain == 1.0 && dryGain == 0.0 && wetTarget == 1.0 && dryTarget == 0.0)

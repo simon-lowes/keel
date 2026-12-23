@@ -305,7 +305,10 @@ namespace keel
         {
             const int index = style.getSelectedItemIndex();
             if (index >= 0 && matchingStyle (processor.parameters) != styles()[static_cast<std::size_t> (index)].name)
+            {
+                const SettingsHistory::Group oneStep (processor.settingsHistory);
                 applyStyle (styles()[static_cast<std::size_t> (index)], processor.parameters);
+            }
             updateStyleBox();
         };
         addAndMakeVisible (styleExplanation);
@@ -337,13 +340,31 @@ namespace keel
         advancedButton.getProperties().set (helpProperty, "Advanced: every detailed control. Gold arcs show where the macros have moved them.");
         advancedButton.onClick = [this] { setAdvancedVisible (advancedButton.getToggleState()); };
 
+        for (int set = 0; set < 2; ++set)
+        {
+            auto& button = setButtons[static_cast<std::size_t> (set)];
+            addAndMakeVisible (button);
+            button.setConnectedEdges (set == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            button.getProperties().set (helpProperty, "A and B: two sets of settings to switch between. Listening and the Delivery Check stay put.");
+            button.onClick = [this, set] { processor.settingsHistory.chooseSet (set); timerCallback(); };
+        }
+        addAndMakeVisible (copyButton);
+        copyButton.getProperties().set (helpProperty, "Copy: makes the other set of settings (A or B) the same as the one playing.");
+        copyButton.onClick = [this] { processor.settingsHistory.copyToOther(); };
+        addAndMakeVisible (undoButton);
+        undoButton.getProperties().set (helpProperty, "Undo: takes back your last change. Automation and Aim's own moves aren't steps.");
+        undoButton.onClick = [this] { processor.settingsHistory.undo(); timerCallback(); };
+        addAndMakeVisible (redoButton);
+        redoButton.getProperties().set (helpProperty, "Redo: puts back the last change you undid.");
+        redoButton.onClick = [this] { processor.settingsHistory.redo(); timerCallback(); };
+
         addAndMakeVisible (resetButton);
         resetButton.getProperties().set (helpProperty, explanationFor ("reset"));
         resetButton.onClick = [this] { processor.resetMeters(); };
 
         for (auto* label : { &latency, &listenStatus, &warning, &help })
             addAndMakeVisible (*label);
-        latency.setJustificationType (juce::Justification::centredRight);
+        latency.setJustificationType (juce::Justification::centredLeft);
         latency.setColour (juce::Label::textColourId, colours::dimText);
         latency.getProperties().set (helpProperty, explanationFor ("latency"));
         listenStatus.setColour (juce::Label::textColourId, colours::accent);
@@ -477,6 +498,23 @@ namespace keel
             }
     }
 
+    bool KeelEditor::keyPressed (const juce::KeyPress& key)
+    {
+        const auto command = juce::ModifierKeys::commandModifier;
+        const bool undoKey = key == juce::KeyPress ('z', command, 0);
+        const bool redoKey = key == juce::KeyPress ('z', command | juce::ModifierKeys::shiftModifier, 0) || key == juce::KeyPress ('y', command, 0);
+        auto& history = processor.settingsHistory;
+        // With nothing to undo here, the host may have something.
+        if ((undoKey && ! history.canUndo()) || (redoKey && ! history.canRedo()) || ! (undoKey || redoKey))
+            return false;
+        if (undoKey)
+            history.undo();
+        else
+            history.redo();
+        timerCallback();
+        return true;
+    }
+
     void KeelEditor::mouseExit (const juce::MouseEvent&)
     {
         help.setText (defaultHelp, juce::dontSendNotification);
@@ -579,6 +617,11 @@ namespace keel
         const int mode = juce::roundToInt (processor.parameters.getRawParameterValue (ids::listen)->load());
         for (int m = 0; m < 3; ++m)
             listenButtons[static_cast<std::size_t> (m)].setToggleState (m == mode, juce::dontSendNotification);
+
+        for (int set = 0; set < 2; ++set)
+            setButtons[static_cast<std::size_t> (set)].setToggleState (set == processor.settingsHistory.activeSet(), juce::dontSendNotification);
+        undoButton.setEnabled (processor.settingsHistory.canUndo());
+        redoButton.setEnabled (processor.settingsHistory.canRedo());
 
         const int previewChoice = juce::roundToInt (processor.parameters.getRawParameterValue (ids::preview)->load());
         if (previewTarget.isVisible() != (previewChoice == 3))
@@ -764,9 +807,13 @@ namespace keel
             x += 76;
         }
         preview.setBounds (x + 14, 10, 116, 26);
-        previewTarget.setBounds (x + 136, 10, 170, 26);
+        previewTarget.setBounds (x + 136, 10, 148, 26);
+        undoButton.setBounds (632, 10, 46, 26);
+        redoButton.setBounds (680, 10, 46, 26);
+        setButtons[0].setBounds (734, 10, 24, 26);
+        setButtons[1].setBounds (758, 10, 24, 26);
+        copyButton.setBounds (784, 10, 42, 26);
         advancedButton.setBounds (getWidth() - 110, 10, 94, 26);
-        latency.setBounds (getWidth() - 340, 10, 222, 26);
 
         // Main controls.
         layoutKnobRow ({ 16, 56, 240, 136 }, { ids::input, ids::ceiling });
@@ -805,6 +852,7 @@ namespace keel
             deliveryCheck.setBounds (meterArea.getX(), 306, 140, 22);
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
+        latency.setBounds (meterArea.getX() - 4, 378, meterArea.getWidth(), 20);
 
         // Advanced panel: timing and clipper (eight) above; low end, detection and stereo, and key (nine) below.
         advancedArea = { 0, compactHeight - 30, getWidth(), advancedHeight - compactHeight };

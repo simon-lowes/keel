@@ -2,7 +2,8 @@
 # as a host drives them.
 add_executable(keel_plugin_tests
     Main.cpp
-    PluginTests.cpp)
+    PluginTests.cpp
+    SettingsHistoryTests.cpp)
 
 target_link_libraries(keel_plugin_tests PRIVATE Keel Catch2::Catch2)
 target_include_directories(keel_plugin_tests PRIVATE
