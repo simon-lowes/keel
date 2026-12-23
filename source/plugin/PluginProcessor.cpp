@@ -423,6 +423,7 @@ bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
 void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    audioResetRequested = false; // everything is made afresh here
     if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
         sampleRate = 48000.0;
     else
@@ -498,6 +499,13 @@ void KeelProcessor::processAll (juce::AudioBuffer<float>& buffer, bool bypassed)
     // reported to the host from the timer.
     limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
+
+    if (audioResetRequested.exchange (false))
+    {
+        limiter.reset();
+        listen.clearAudio();
+        inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
+    }
 
     if (meterResetRequested.exchange (false))
     {

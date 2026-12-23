@@ -65,6 +65,10 @@ public:
     /** Clears integrated loudness, range and peaks on both meters, and the overall distortion reading. */
     void resetIntegrated() noexcept;
 
+    /** Drops the audio held inside (playback stopped and starts afresh); the readings, and
+        the gains Compare and the preview have found, stay. */
+    void clearAudio() noexcept;
+
     void captureDry (const float* const* input, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING;
 
     /** `delaySamples` is the processing's latency; it must not exceed prepare()'s maximum. */

@@ -1752,3 +1752,56 @@ TEST_CASE ("An offline bounce with Aim on plays at the Input Aim left, and is th
     };
     CHECK (bounce (40) == bounce (300));
 }
+
+TEST_CASE ("A host reset drops the audio still inside, so what plays next starts clean", "[plugin][reset]")
+{
+    const auto before = loudNoise (256 * 60);
+    std::vector<float> next = loudNoise (256 * 100);
+    std::reverse (next.begin(), next.end());
+
+    for (int oversampling : { 0, 2, 4 })
+        for (float listening : { 0.0f, 1.0f, 2.0f })
+        {
+            INFO ("oversampling choice " << oversampling << ", listening " << listening);
+            const auto make = [&] (keel::KeelProcessor& p)
+            {
+                set (p, keel::ids::oversampling, static_cast<float> (oversampling));
+                set (p, keel::ids::listen, listening);
+                set (p, keel::ids::input, 12.0f);
+                set (p, keel::ids::dcFilter, 1.0f);
+                prepare (p, 256);
+            };
+
+            keel::KeelProcessor used;
+            make (used);
+            playBypassing (used, before, 0, 0);
+            used.reset();
+            const auto silence = playBypassing (used, std::vector<float> (256 * 40, 0.0f), 0, 0);
+            CHECK (std::all_of (silence.begin(), silence.end(), [] (float v) { return juce::exactlyEqual (v, 0.0f); }));
+
+            if (listening > 0.0f)
+                continue; // Compare's level match remembers how loud the song is, on purpose
+
+            // To the sample, what a new instance plays: a bounce doesn't depend on what was played before it.
+            keel::KeelProcessor again, fresh;
+            make (again);
+            make (fresh);
+            playBypassing (again, before, 0, 0);
+            again.reset();
+            CHECK (playBypassing (again, next, 0, 0) == playBypassing (fresh, next, 0, 0));
+        }
+}
+
+TEST_CASE ("A host reset keeps the meters' readings: some hosts reset at every stop", "[plugin][reset]")
+{
+    keel::KeelProcessor p;
+    prepare (p, 256);
+    playBypassing (p, loudNoise (256 * 800), 0, 0);
+    const float integrated = p.meters.integrated.load(), peak = p.meters.truePeak.load();
+    REQUIRE (integrated > -60.0f);
+
+    p.reset();
+    playBypassing (p, std::vector<float> (256 * 8, 0.0f), 0, 0);
+    CHECK (std::abs (p.meters.integrated.load() - integrated) < 0.2f);
+    CHECK (juce::exactlyEqual (p.meters.truePeak.load(), peak));
+}

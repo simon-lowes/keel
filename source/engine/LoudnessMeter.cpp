@@ -125,6 +125,13 @@ void LoudnessMeter::reset() noexcept
     resetIntegrated();
 }
 
+void LoudnessMeter::clearAudio() noexcept
+{
+    for (auto& s : state)
+        s.fill (0.0);
+    truePeakDetector.reset();
+}
+
 void LoudnessMeter::resetIntegrated() noexcept
 {
     blocks.clear();

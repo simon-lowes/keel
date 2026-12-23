@@ -81,6 +81,16 @@ void ListenStage::resetIntegrated() noexcept
     distortionMeter.resetOverall();
 }
 
+void ListenStage::clearAudio() noexcept
+{
+    for (auto& channel : ring)
+        std::fill (channel.begin(), channel.end(), 0.0f);
+    inputMeter.clearAudio();
+    outputMeter.clearAudio();
+    distortionMeter.pause (0);
+    referenceDc.reset();
+}
+
 void ListenStage::captureDry (const float* const* input, int numChannels, int numSamples) noexcept KEEL_NONBLOCKING
 {
     if (input == nullptr || numChannels <= 0 || numSamples <= 0)

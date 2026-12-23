@@ -25,6 +25,10 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) KEEL_NONBLOCKING override;
 
+    /** The host stopped, or starts somewhere else: the audio still inside is dropped at the
+        next block (hosts call this from any thread). Meters, and what Aim has learnt, stay. */
+    void reset() override { audioResetRequested = true; }
+
     /** The host's bypass: the untouched input, still delayed by the reported latency
         (JUCE's default passes it early, out of step with every other track). */
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) KEEL_NONBLOCKING override;
@@ -125,6 +129,7 @@ private:
     int maxBlock = 512;
     std::atomic<int> latencyNeeded { 0 };
     std::atomic<bool> meterResetRequested { false };
+    std::atomic<bool> audioResetRequested { false };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGain;
 
     LoudnessAim aim;
