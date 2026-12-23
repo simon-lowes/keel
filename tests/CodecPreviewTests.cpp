@@ -3,11 +3,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <numbers>
 #include <random>
 #include <thread>
+#include <vector>
 
 using keel::CodecChoice;
 using keel::CodecPreview;

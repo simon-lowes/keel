@@ -3,7 +3,9 @@
 #include "CodecStream.h"
 #include "Realtime.h"
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <thread>
