@@ -1,6 +1,7 @@
 #include "SettingsHistory.h"
 
 #include "Parameters.h"
+#include "PresetStore.h"
 
 #include <algorithm>
 #include <cmath>
@@ -218,14 +219,7 @@ namespace keel
         // By ID and in real units, as the parameters themselves are saved.
         juce::ValueTree child (otherSet);
         child.setProperty (activeSetProperty, active.load() == 0 ? "A" : "B", nullptr);
-        for (std::size_t i = 0; i < covered.size(); ++i)
-            if (covered[i] != nullptr)
-            {
-                juce::ValueTree value ("VALUE");
-                value.setProperty ("id", covered[i]->getParameterID(), nullptr);
-                value.setProperty ("value", covered[i]->convertFrom0to1 (other[i]), nullptr);
-                child.appendChild (value, nullptr);
-            }
+        write (child, other);
         state.appendChild (child, nullptr);
     }
 
@@ -242,18 +236,60 @@ namespace keel
             return;
 
         active = child.getProperty (activeSetProperty).toString() == "B" ? 1 : 0;
-        other.assign (covered.size(), 0.0f);
+        other = read (child);
+    }
+
+    //==============================================================================
+    void SettingsHistory::write (juce::ValueTree& tree, const std::vector<float>& values) const
+    {
+        for (std::size_t i = 0; i < covered.size(); ++i)
+            if (covered[i] != nullptr)
+            {
+                juce::ValueTree value ("VALUE");
+                value.setProperty ("id", covered[i]->getParameterID(), nullptr);
+                value.setProperty ("value", covered[i]->convertFrom0to1 (values[i]), nullptr);
+                tree.appendChild (value, nullptr);
+            }
+    }
+
+    std::vector<float> SettingsHistory::read (const juce::ValueTree& tree) const
+    {
+        std::vector<float> values (covered.size(), 0.0f);
         for (std::size_t i = 0; i < covered.size(); ++i)
         {
             if (covered[i] == nullptr)
                 continue;
             // Missing (saved before the parameter existed) or not a number: its default.
-            other[i] = covered[i]->getDefaultValue();
-            const auto saved = child.getChildWithProperty ("id", covered[i]->getParameterID());
+            values[i] = covered[i]->getDefaultValue();
+            const auto saved = tree.getChildWithProperty ("id", covered[i]->getParameterID());
             const auto text = saved.getProperty ("value").toString();
             const auto real = static_cast<float> (text.getDoubleValue());
             if (text.isNotEmpty() && text.containsOnly ("0123456789.eE+-") && std::isfinite (real))
-                other[i] = covered[i]->convertTo0to1 (real);
+                values[i] = covered[i]->convertTo0to1 (real);
+        }
+        return values;
+    }
+
+    std::unique_ptr<juce::XmlElement> SettingsHistory::toPreset() const
+    {
+        juce::ValueTree preset (PresetStore::tag);
+        preset.setProperty ("version", 1, nullptr);
+        write (preset, current());
+        return preset.createXml();
+    }
+
+    void SettingsHistory::applyPreset (const juce::XmlElement& xml)
+    {
+        const auto values = read (juce::ValueTree::fromXml (xml));
+        const Group oneStep (*this);
+        for (std::size_t i = 0; i < covered.size(); ++i)
+        {
+            auto* parameter = covered[i];
+            if (parameter == nullptr || juce::exactlyEqual (parameter->getValue(), values[i]))
+                continue;
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (values[i]);
+            parameter->endChangeGesture();
         }
     }
 } // namespace keel

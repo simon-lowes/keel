@@ -1,8 +1,8 @@
 #include "PluginProcessor.h"
 
 #include "DeliverySpec.h"
+#include "EditorWindow.h"
 #include "Parameters.h"
-#include "PluginEditor.h"
 
 namespace keel
 {
@@ -10,6 +10,7 @@ namespace keel
 namespace
 {
     // Parameter IDs live in Parameters.h.
+    const juce::Identifier interfaceScaleProperty { "interfaceScale" };
     const juce::ParameterID inputId { ids::input, 1 };
     const juce::ParameterID ceilingId { ids::ceiling, 1 };
     const juce::ParameterID attackId { ids::attack, 1 };
@@ -595,7 +596,7 @@ void KeelProcessor::publishMeters (float gainReduction) noexcept
 
 juce::AudioProcessorEditor* KeelProcessor::createEditor()
 {
-    return new KeelEditor (*this);
+    return new EditorWindow (*this);
 }
 
 void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -603,6 +604,11 @@ void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = parameters.copyState();
     state.setProperty ("stateVersion", stateVersion, nullptr);
     settingsHistory.save (state);
+    // Only when it isn't 100 %, so other sessions are written as before.
+    const float scale = interfaceScale.load();
+    state.removeProperty (interfaceScaleProperty, nullptr);
+    if (std::abs (scale - 1.0f) > 1.0e-3f)
+        state.setProperty (interfaceScaleProperty, scale, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -636,6 +642,8 @@ void KeelProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
 
             settingsHistory.load (tree);
+            const auto scale = static_cast<float> (tree.getProperty (interfaceScaleProperty, 1.0f));
+            interfaceScale = std::isfinite (scale) ? scale : 1.0f; // the window holds it to its limits
             parameters.replaceState (tree);
             aimHasTarget.store (false);
             aimGainDb.store (inputParam->load());

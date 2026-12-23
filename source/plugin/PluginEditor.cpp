@@ -183,8 +183,9 @@ namespace keel
     }
 
     KeelEditor::KeelEditor (KeelProcessor& p)
-        : AudioProcessorEditor (p), processor (p)
+        : processor (p)
     {
+        setWantsKeyboardFocus (true); // a click on the background takes the undo keys
 
         // Main controls and macros.
         addKnob (ids::input, "Input", false);
@@ -311,6 +312,21 @@ namespace keel
             }
             updateStyleBox();
         };
+        addAndMakeVisible (presetButton);
+        presetButton.getProperties().set (helpProperty, "Presets: save every setting under a name, and load it in any session. Listening and the Delivery Check aren't part of it.");
+        presetButton.onClick = [this] { showPresetMenu(); };
+        addChildComponent (presetName);
+        presetName.setFont (juce::FontOptions (14.0f));
+        presetName.setInputRestrictions (80);
+        presetName.setTextToShowWhenEmpty ("Name, then Enter (Esc cancels)", colours::dimText);
+        presetName.setColour (juce::TextEditor::backgroundColourId, colours::panel);
+        presetName.setColour (juce::TextEditor::textColourId, colours::text);
+        presetName.setColour (juce::TextEditor::outlineColourId, colours::outline);
+        presetName.setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
+        presetName.onReturnKey = [this] { finishNamingPreset (true); };
+        presetName.onEscapeKey = [this] { finishNamingPreset (false); };
+        presetName.onTextChange = [this] { replaceName.clear(); };
+
         addAndMakeVisible (styleExplanation);
         styleExplanation.setColour (juce::Label::textColourId, colours::dimText);
         styleExplanation.setFont (juce::FontOptions (12.0f));
@@ -605,6 +621,72 @@ namespace keel
             styleExplanation.setText (text, juce::dontSendNotification);
     }
 
+    void KeelEditor::showPresetMenu()
+    {
+        const auto names = presets.names();
+        juce::PopupMenu menu;
+        menu.addItem ("Save as...", [this] { beginNamingPreset(); });
+        menu.addItem ("Show the presets folder", [this]
+        {
+            if (presets.getFolder().createDirectory().wasOk())
+                presets.getFolder().revealToUser();
+        });
+        menu.addSeparator();
+        if (names.isEmpty())
+            menu.addItem ("No presets yet", false, false, nullptr);
+        for (const auto& name : names)
+            menu.addItem (name, [this, name] { loadPreset (name); });
+
+        // If the interface closes first, no item is called.
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetButton).withDeletionCheck (*this));
+    }
+
+    void KeelEditor::loadPreset (const juce::String& name)
+    {
+        if (const auto preset = presets.load (name))
+        {
+            processor.settingsHistory.applyPreset (*preset);
+            help.setText ("Loaded " + name + ".", juce::dontSendNotification);
+        }
+        else
+            help.setText ("Couldn't load " + name + ": the file is missing or damaged.", juce::dontSendNotification);
+        timerCallback();
+    }
+
+    void KeelEditor::beginNamingPreset()
+    {
+        replaceName.clear();
+        presetName.setText ({}, juce::dontSendNotification);
+        styleExplanation.setVisible (false);
+        presetName.setVisible (true);
+        if (isShowing())
+            presetName.grabKeyboardFocus();
+    }
+
+    void KeelEditor::finishNamingPreset (bool save)
+    {
+        if (save)
+        {
+            const auto name = PresetStore::usableName (presetName.getText());
+            if (name.isEmpty())
+                return;
+            if (presets.exists (name) && replaceName != name)
+            {
+                replaceName = name;
+                help.setText (name + " already exists: press Enter again to replace it.", juce::dontSendNotification);
+                return;
+            }
+            if (! presets.save (name, *processor.settingsHistory.toPreset()))
+            {
+                help.setText ("Couldn't save to " + presets.getFolder().getFullPathName(), juce::dontSendNotification);
+                return;
+            }
+            help.setText ("Saved " + name + ".", juce::dontSendNotification);
+        }
+        presetName.setVisible (false);
+        styleExplanation.setVisible (true);
+    }
+
     void KeelEditor::timerCallback()
     {
         grHistory.push (processor.meters.takeGainReductionPeak());
@@ -725,7 +807,7 @@ namespace keel
 
         g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
         g.setColour (colours::dimText);
-        g.drawText ("STYLE", 16, 225, 80, 14, juce::Justification::centredLeft);
+        g.drawText ("STYLE", 16, 225, 40, 14, juce::Justification::centredLeft);
         g.drawText ("METERS", meterArea.getX(), 54, 200, 14, juce::Justification::centredLeft);
 
         g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
@@ -733,7 +815,7 @@ namespace keel
         g.drawText ("TRUE-PEAK GRID", truePeakGrid.getX(), truePeakGrid.getY() - 14, truePeakGrid.getWidth(), 13, juce::Justification::centredLeft);
 
         g.setFont (juce::FontOptions (11.5f));
-        g.drawText (buildLabel(), getWidth() - 242, getHeight() - 28, 230, 26, juce::Justification::centredRight);
+        g.drawText (buildLabel(), getWidth() - 258, getHeight() - 28, 230, 26, juce::Justification::centredRight);
 
         // Readouts: always the real master, whatever is being listened to. Two columns of five.
         const auto& m = processor.meters;
@@ -828,8 +910,10 @@ namespace keel
         dither.setBounds (276, 184, 124, 24);
         ditherShaping.setBounds (404, 184, 66, 24);
         ditherShape.setBounds (472, 184, 74, 24);
-        style.setBounds (100, 220, 140, 24);
+        style.setBounds (58, 220, 118, 24);
+        presetButton.setBounds (180, 220, 62, 24);
         styleExplanation.setBounds (248, 220, 296, 24);
+        presetName.setBounds (248, 220, 296, 24);
         layoutKnobRow ({ 16, 254, 520, 142 }, { ids::punchDensity, ids::lowEndStability, ids::edge });
 
         // Meters.
@@ -876,6 +960,6 @@ namespace keel
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::steadyLink, ids::msLink, ids::keyGain });
 
-        help.setBounds (12, getHeight() - 28, getWidth() - 262, 26);
+        help.setBounds (12, getHeight() - 28, getWidth() - 278, 26);
     }
 } // namespace keel

@@ -63,9 +63,11 @@ set_source_files_properties(PluginEditor.cpp PROPERTIES COMPILE_DEFINITIONS
     "KEEL_VERSION=\"${PROJECT_VERSION}\";KEEL_BUILD_NUMBER=\"${KEEL_BUILD_NUMBER}\";KEEL_COMMIT=\"${KEEL_COMMIT}\"")
 
 target_sources(Keel PRIVATE
+    EditorWindow.cpp
     LookAndFeel.cpp
     PluginEditor.cpp
     PluginProcessor.cpp
+    PresetStore.cpp
     SettingsHistory.cpp
     Styles.cpp)
 

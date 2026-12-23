@@ -50,6 +50,13 @@ them, so automation and sessions stay simple.
 | Low-end Stability | Low-end hold and low-band link towards 100%, bass detection down by up to 6 dB | Hold and link towards 0%, bass detection up by up to 6 dB |
 | Edge | More clip balance, harder knee | Less clip balance, softer knee |
 
+## Size (`source/plugin/EditorWindow.h`)
+
+The interface is laid out at one size, 940 points wide, and `EditorWindow` draws
+it at 75–200 % with its proportions fixed. A host that insists on another shape
+gets the whole interface at the largest scale that fits. The scale is saved with
+the session, only when it isn't 100 %.
+
 ## Undo, A and B (`source/plugin/SettingsHistory.h`)
 
 - An undo step is a gesture: what a person does with a control, in Keel or in
@@ -64,6 +71,14 @@ them, so automation and sessions stay simple.
   ID and in real units, and only once B has been used: until then a session is
   written exactly as before. An earlier Keel ignores the child and plays the set
   that was playing.
+
+## Presets (`source/plugin/PresetStore.h`)
+
+One XML file per preset in the user's own folder, holding the same settings as
+A and B, by parameter ID and in real units. A setting the file lacks, because it
+was saved before the setting existed, goes to its default, as in an old session.
+Names are made safe for every file system, a file cut short is refused, and an
+existing preset is replaced only on a second Enter.
 
 ## Listening (`source/engine/ListenStage.h`)
 

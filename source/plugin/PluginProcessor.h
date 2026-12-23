@@ -50,6 +50,9 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
 
+    /** How large the interface is drawn (1 is 100 %); kept in the session. */
+    std::atomic<float> interfaceScale { 1.0f };
+
     /** Undo, redo and the A and B settings (message thread). */
     SettingsHistory settingsHistory;
 

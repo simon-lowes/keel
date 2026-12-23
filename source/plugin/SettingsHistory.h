@@ -74,7 +74,14 @@ namespace keel
             every undo step: they belong to the session before. */
         void load (juce::ValueTree& state);
 
-        /** Whether A/B and undo cover a parameter: all but listening and the Delivery Check. */
+        /** The settings playing now, as a preset: by parameter ID, in real units. */
+        std::unique_ptr<juce::XmlElement> toPreset() const;
+
+        /** Plays a preset as one undo step. Settings it lacks (saved before they existed)
+            or that aren't numbers go to their defaults, as in an old session. */
+        void applyPreset (const juce::XmlElement&);
+
+        /** Whether A/B, undo and presets cover a parameter: all but listening and the Delivery Check. */
         static bool covers (const juce::String& parameterId);
 
         static constexpr int maxSteps = 200;
@@ -102,6 +109,8 @@ namespace keel
         void step (bool backwards);
         std::vector<float> current() const;
         void apply (const std::vector<std::pair<int, float>>& values);
+        void write (juce::ValueTree&, const std::vector<float>&) const;
+        std::vector<float> read (const juce::ValueTree&) const;
 
         juce::AudioProcessor& processor;
         std::vector<juce::RangedAudioParameter*> covered; // by parameter index; null where not covered

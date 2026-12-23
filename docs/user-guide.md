@@ -55,6 +55,8 @@ On macOS, drag these to the Bin (macOS asks for your password), then run `sudo p
 for p in au vst3 clap app docs; do sudo pkgutil --forget com.keel.keel.$p; done
 ```
 
+Your own presets are left where they are (see [Presets](#presets)); delete their folder too if you don't want them.
+
 ### Finding it in your host
 
 If Keel doesn't appear, rescan plug-ins in your host. Logic Pro lists it under **Audio Units > Keel**.
@@ -68,6 +70,8 @@ The window is arranged into five areas:
 - **Meters**: ten seconds of gain-reduction history; Momentary, Short-term and Integrated loudness, Loudness Range, True Peak, current gain reduction, input Short-term loudness, **Gained** and **Distortion**, with **Delivery Check** and the exact **Latency** reported to your host beneath them. The meters always show the real master, whatever listening mode is chosen.
 - **Advanced panel**: opens beneath the main controls to expose every detailed parameter (Timing, Clipper, Low End, Detection and Stereo, Key). When a macro moves a control, a gold arc runs from the control's own setting to where it now sits.
 - **Help bar**: along the bottom, showing a one-line explanation of whatever control the pointer is over.
+
+To resize the window, drag its bottom-right corner (or its edge, where your host allows it), from 75 % to 200 %. The size is kept with the session.
 
 ## Styles
 
@@ -155,6 +159,16 @@ With Dither on, Keel leaves just enough room under the ceiling (0.002 dB at 16-b
 - **Undo** and **Redo** step through your last 200 changes, including a change of style. The keys are Cmd+Z and Shift+Cmd+Z on macOS, Ctrl+Z and Ctrl+Y (or Shift+Ctrl+Z) elsewhere; some hosts keep these keys for themselves. Host automation and the moves Aim makes aren't steps, and undoing leaves them alone, except that undoing the **Aim** switch also puts **Input** back where it was. Undo starts afresh when a session loads.
 - **A** and **B** hold two complete sets of settings, each with its own undo steps. B starts as a copy of A. **Copy** makes the set you aren't hearing the same as the one you are. Both are saved with the session.
 - What you listen to, Streaming Preview and Delivery Check stay the same in A and B, so you can switch between them in **Compare** or with a preview on. If A and B use different Oversampling, True Peak or Lookahead settings, the latency changes with them and your host may pause briefly.
+
+## Presets
+
+**Presets** saves every setting under a name of your own and loads it in any session, in any host. Choose **Save as...**, type a name and press Enter; if the name is taken, Enter again replaces it. Loading a preset is one undo step. What you listen to, Streaming Preview and Delivery Check aren't part of it.
+
+Each preset is one small file, so you can copy them between computers. **Show the presets folder** opens the place they're kept, which is also where to rename or delete them:
+
+- macOS: `~/Library/Application Support/Keel/Presets`
+- Windows: `%APPDATA%\Keel\Presets`
+- Linux: `~/.config/Keel/Presets`
 
 ## Listening
 
