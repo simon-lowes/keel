@@ -503,6 +503,7 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 <li>Press <strong>Reset</strong> on the meters, switch <strong>Aim</strong> on, and play the song from start to finish.</li>
 <li>Aim learns what the limiter does to loudness per drive level and solves over everything heard so far, so one play of a song is enough for the final Input setting to bounce within about 0.3 LU of the target.</li>
 <li>Aim moves only <strong>Input</strong> (recorded as normal host automation); it never changes Ceiling or any other control, and stops at 0 or 24 dB if the target is out of reach.</li>
+<li>In an offline bounce Aim holds <strong>Input</strong> where it is, so every bounce is the same. Play the song through first, then bounce.</li>
 </ul>
 <h1 id="meters-cost-and-delivery-check">Meters, cost and delivery check</h1>
 <p>All loudness meters follow ITU-R BS.1770-5 and EBU R 128 (checked against EBU Tech 3341 and 3342). <strong>Integrated</strong> loudness runs over the whole session since <strong>Reset</strong> (no 5-minute window cutoff).</p>

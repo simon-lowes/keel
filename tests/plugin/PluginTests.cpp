@@ -80,6 +80,27 @@ TEST_CASE ("Every parameter has a control in the interface", "[editor]")
     }
 }
 
+TEST_CASE ("Every control has a name and an explanation for screen readers", "[editor][accessibility]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+
+    for (auto* parameter : processor.getParameters())
+    {
+        const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter)->getParameterID();
+        if (id == keel::ids::listen)
+            continue; // three buttons, each named by its text
+        INFO (id);
+        auto* control = editor.controlFor (id);
+        CHECK (control->getTitle() == parameter->getName (128));
+        CHECK (control->getHelpText() == keel::KeelEditor::explanationFor (id));
+        CHECK (control->isAccessible());
+    }
+    CHECK (editor.styleBox().getTitle() == "Style");
+    CHECK (editor.setButton (0).getTitle() == "Settings A");
+    CHECK (editor.setButton (1).getTitle() == "Settings B");
+}
+
 TEST_CASE ("The Advanced panel opens beneath the main controls", "[editor]")
 {
     keel::KeelProcessor processor;
@@ -1699,4 +1720,35 @@ TEST_CASE ("Aim holds still while the host bypasses Keel", "[plugin][bypass][aim
     playBypassing (processor, quiet, 0, 0);
     processor.applyAim();
     CHECK (value (processor, keel::ids::input) > 0.0f);
+}
+
+TEST_CASE ("An offline bounce with Aim on plays at the Input Aim left, and is the same every time", "[plugin][aim]")
+{
+    std::vector<float> quiet = loudNoise (256 * 1200);
+    for (auto& v : quiet)
+        v *= 0.05f;
+
+    // `movesEvery`: the interface timer runs by the clock, so how often it fires in a bounce is chance.
+    const auto bounce = [&quiet] (int movesEvery)
+    {
+        keel::KeelProcessor processor;
+        set (processor, keel::ids::aim, 1.0f);
+        set (processor, keel::ids::aimTarget, -9.0f);
+        set (processor, keel::ids::input, 6.0f);
+        processor.setNonRealtime (true);
+        prepare (processor, 256);
+
+        std::vector<float> output;
+        const int part = 256 * movesEvery;
+        for (int start = 0; start + part <= static_cast<int> (quiet.size()); start += part)
+        {
+            const std::vector<float> piece (quiet.begin() + start, quiet.begin() + start + part);
+            const auto played = playBypassing (processor, piece, 0, 0);
+            output.insert (output.end(), played.begin(), played.end());
+            processor.applyAim();
+        }
+        CHECK (std::abs (value (processor, keel::ids::input) - 6.0f) < 1.0e-5f);
+        return output;
+    };
+    CHECK (bounce (40) == bounce (300));
 }

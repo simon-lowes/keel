@@ -395,6 +395,22 @@ namespace keel
         addAndMakeVisible (costHover);
         costHover.getProperties().set (helpProperty, explanationFor ("cost"));
 
+        // What a screen reader says: the parameter's name, its value, then the explanation.
+        for (const auto& [id, control] : controls)
+            if (id != ids::listen) // three buttons, named by their text
+                if (const auto* parameter = processor.parameters.getParameter (id))
+                {
+                    control->setTitle (parameter->getName (128));
+                    control->setHelpText (explanationFor (id));
+                }
+        style.setTitle ("Style");
+        style.setHelpText (explanationFor ("style"));
+        setButtons[0].setTitle ("Settings A");
+        setButtons[1].setTitle ("Settings B");
+        copyButton.setTitle ("Copy to the other settings");
+        presetName.setTitle ("Preset name");
+        resetButton.setTitle ("Reset meters");
+
         // Set once every child exists, so each takes the look (text boxes copy their colours).
         setLookAndFeel (&lookAndFeel);
 

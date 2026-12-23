@@ -358,6 +358,9 @@ void KeelProcessor::timerCallback()
 
 void KeelProcessor::applyAim()
 {
+    // A bounce outruns this timer's clock: moves would land at random, a different master each time.
+    if (isNonRealtime())
+        return;
     if (aimParam->load() < 0.5f || aimState.load() == AimState::off || ! aimHasTarget.load())
         return;
     const float wanted = aimGainDb.load();
@@ -521,7 +524,8 @@ void KeelProcessor::processAll (juce::AudioBuffer<float>& buffer, bool bypassed)
     const float* keyChunk[16];
     float deepest = 0.0f;
     const int used = juce::jmin (numChannels, 16);
-    const bool aimOn = aimWasOn && ! bypassed; // Aim waits while nobody hears what it does
+    // Aim waits while nobody hears what it does, and holds Input still through a bounce.
+    const bool aimOn = aimWasOn && ! bypassed && ! isNonRealtime();
 
     for (int start = 0; start < numSamples;)
     {

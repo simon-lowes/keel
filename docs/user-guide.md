@@ -188,6 +188,7 @@ Your host's own **bypass** button plays the untouched input, kept in time with t
 - Press **Reset** on the meters, switch **Aim** on, and play the song from start to finish.
 - Aim learns what the limiter does to loudness per drive level and solves over everything heard so far, so one play of a song is enough for the final Input setting to bounce within about 0.3 LU of the target.
 - Aim moves only **Input** (recorded as normal host automation); it never changes Ceiling or any other control, and stops at 0 or 24 dB if the target is out of reach.
+- In an offline bounce Aim holds **Input** where it is, so every bounce is the same. Play the song through first, then bounce.
 
 ## Meters, cost and delivery check
 
