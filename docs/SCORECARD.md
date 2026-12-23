@@ -121,9 +121,24 @@ Note: Pro-L 2 now lists CLAP, so CLAP alone no longer sets Keel apart from it
    which one to trust; none is in the harness yet (Simon could listen once he
    has a Mac that can).
 
-5. AAC and MP3 in the codec preview, which has Opus and Vorbis. Needs encoders
-   whose licences allow it in a closed plug-in, or the operating system's own
-   AAC; not looked into yet.
+5. AAC and MP3 in the codec preview, which has Opus and Vorbis. Looked into on
+   2026-12-23; waiting for Simon's decision:
+   - AAC is a licensing question first. Via LA says developers of end-user
+     encoder or decoder products need its patent licence, at $0.98 a unit up to
+     500,000 plus an initial fee ($15,000, or $1,000 for small entities), with
+     separate PC software pricing on approval
+     ([fees and FAQ](https://www.via-la.com/licensing-2/aac/aac-license-fees/)).
+     No official statement was found that using the operating system's encoder
+     removes that need. Technically macOS (AudioToolbox) and Windows (Media
+     Foundation) both have one; Windows's takes 16-bit input at 44.1 or 48 kHz
+     and stops at 192 kbit/s
+     ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/medfound/aac-encoder)),
+     so readings would differ between systems.
+   - MP3's licensing programme ended in 2017
+     ([Fraunhofer](https://www.iis.fraunhofer.de/en/ff/amm/consumer-electronics/mp3.html)),
+     but LAME and Shine are LGPL, outside Keel's licence rules. The one BSD
+     encoder found ([mp3-enc-bsd](https://github.com/lieff/mp3-enc-bsd)) is old
+     and hasn't been measured here; peaks from it may not match LAME's.
 
 ## History
 
