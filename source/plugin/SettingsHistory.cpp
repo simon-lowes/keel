@@ -21,7 +21,7 @@ namespace keel
     bool SettingsHistory::covers (const juce::String& id)
     {
         for (const char* monitoring : { ids::listen, ids::preview, ids::previewTarget, ids::deliveryCheck,
-                                        ids::deliveryTarget, ids::deliveryTolerance, ids::deliveryPeak })
+                                        ids::deliveryTarget, ids::deliveryTolerance, ids::deliveryPeak, ids::codecPreview })
             if (id == monitoring)
                 return false;
         return true;

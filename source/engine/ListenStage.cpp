@@ -220,6 +220,10 @@ void ListenStage::render (float* const* wet, int numChannels, int numSamples, in
         dryTarget = 1.0;
     }
 
+    if (settings.heardInstead != nullptr)
+        for (int ch = 0; ch < channels; ++ch)
+            std::copy_n (settings.heardInstead[ch], n, wet[ch]);
+
     // The master untouched: nothing to do.
     if (wetGain == 1.0 && dryGain == 0.0 && wetTarget == 1.0 && dryTarget == 0.0)
         return;

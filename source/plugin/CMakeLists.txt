@@ -74,11 +74,15 @@ target_sources(Keel PRIVATE
 target_compile_definitions(Keel PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
+    # JUCE's own copies, for audio files Keel never reads: only cmake/CodecLibraries.cmake's ship.
+    JUCE_USE_OGGVORBIS=0
+    JUCE_USE_OPUS=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_link_libraries(Keel
     PRIVATE
+        keel_codec
         keel_engine
         juce::juce_audio_utils
         juce::juce_dsp

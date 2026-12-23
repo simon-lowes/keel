@@ -57,6 +57,10 @@ public:
         double inputGain = 1.0; // linear, for Delta
         bool dcFilter = false;  // the chain's DC filter is on (for the distortion reading only)
         bool bypass = false;    // the host's bypass: overrides mode and preview
+
+        /** Played in the master's place (one pointer per channel), after everything here has
+            metered the real one: the codec preview's. Null for the master itself. */
+        const float* const* heardInstead = nullptr;
     };
 
     void prepare (double sampleRate, int numChannels, int maxBlockSize, int maxDelaySamples);

@@ -1805,3 +1805,69 @@ TEST_CASE ("A host reset keeps the meters' readings: some hosts reset at every s
     CHECK (std::abs (p.meters.integrated.load() - integrated) < 0.2f);
     CHECK (juce::exactlyEqual (p.meters.truePeak.load(), peak));
 }
+
+namespace
+{
+    /** Plays in step with the preview's thread: no faster than ten times real time. */
+    std::vector<float> playSlowly (keel::KeelProcessor& p, const std::vector<float>& input)
+    {
+        std::vector<float> output;
+        for (std::size_t start = 0; start + 4096 <= input.size(); start += 4096)
+        {
+            const std::vector<float> piece (input.begin() + static_cast<std::ptrdiff_t> (start), input.begin() + static_cast<std::ptrdiff_t> (start) + 4096);
+            const auto played = playBypassing (p, piece, 0, 0);
+            output.insert (output.end(), played.begin(), played.end());
+            juce::Thread::sleep (10);
+        }
+        return output;
+    }
+}
+
+TEST_CASE ("The codec preview is heard and metered, and changes nothing else", "[plugin][codec][thread]")
+{
+    const auto input = loudNoise (4096 * 30);
+    keel::KeelProcessor plain, previewed;
+    for (auto* p : { &plain, &previewed })
+        prepare (*p, 256);
+    set (previewed, keel::ids::codecPreview, 2.0f);
+    previewed.applyCodecPreview();
+
+    const auto master = playSlowly (plain, input), heard = playSlowly (previewed, input);
+    CHECK (std::isnan (plain.meters.codecTruePeak.load()));
+    CHECK (std::isfinite (previewed.meters.codecTruePeak.load()));
+    CHECK (std::equal (master.begin(), master.begin() + 8192, heard.begin())); // nothing old enough to play yet
+    CHECK_FALSE (std::equal (master.end() - 8192, master.end(), heard.end() - 8192));
+
+    // The meters read the real master, and the host is told the same latency.
+    CHECK (juce::exactlyEqual (previewed.meters.integrated.load(), plain.meters.integrated.load()));
+    CHECK (juce::exactlyEqual (previewed.meters.truePeak.load(), plain.meters.truePeak.load()));
+    CHECK (previewed.currentLatency() == plain.currentLatency());
+
+    // Delta doesn't play the codec's work.
+    set (plain, keel::ids::listen, 2.0f);
+    set (previewed, keel::ids::listen, 2.0f);
+    playBypassing (plain, input, 0, 0);
+    playBypassing (previewed, input, 0, 0);
+    CHECK (playBypassing (plain, input, 0, 0) == playBypassing (previewed, input, 0, 0));
+}
+
+TEST_CASE ("A bounce with the codec preview left on is the master, bit for bit", "[plugin][codec]")
+{
+    const auto input = loudNoise (4096 * 10);
+    const auto bounce = [&input] (float codec, bool playedFirst)
+    {
+        keel::KeelProcessor p;
+        set (p, keel::ids::codecPreview, codec);
+        prepare (p, 256);
+        if (playedFirst)
+        {
+            playSlowly (p, input);
+            p.reset();
+        }
+        p.setNonRealtime (true);
+        return playBypassing (p, input, 0, 0);
+    };
+    const auto master = bounce (0.0f, false);
+    CHECK (bounce (5.0f, false) == master);
+    CHECK (bounce (5.0f, true) == master);
+}

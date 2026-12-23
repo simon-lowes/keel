@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CodecPreview.h"
 #include "LimiterChain.h"
 #include "LoudnessAim.h"
 #include "ListenStage.h"
@@ -83,6 +84,8 @@ public:
         std::atomic<float> distortionOverall { std::numeric_limits<float>::quiet_NaN() };
 
         /** Deepest gain reduction (dB) since the interface last took it, for the history. */
+        /** Codec preview: highest true peak decoded, dBTP; NaN without a reading. */
+        std::atomic<float> codecTruePeak { std::numeric_limits<float>::quiet_NaN() };
         std::atomic<float> gainReductionPeak { 0.0f };
 
         float takeGainReductionPeak() noexcept { return gainReductionPeak.exchange (0.0f); }
@@ -97,6 +100,10 @@ public:
 
     /** Moves Input to what Aim asks (message thread; the timer calls it 10 times a second). */
     void applyAim();
+
+    /** Starts, changes or stops the codec preview's thread as its control says (message
+        thread, from the timer; the audio thread can't). */
+    void applyCodecPreview();
 
     /** True while Key Input is on and the host is sending a key (for the interface). */
     std::atomic<bool> keyConnected { false };
@@ -126,6 +133,7 @@ private:
 
     LimiterChain limiter;
     ListenStage listen;
+    CodecPreview codecPreview;
     int maxBlock = 512;
     std::atomic<int> latencyNeeded { 0 };
     std::atomic<bool> meterResetRequested { false };
@@ -177,6 +185,7 @@ private:
     std::atomic<float>* keyGainParam = nullptr;
     std::atomic<float>* aimParam = nullptr;
     std::atomic<float>* aimTargetParam = nullptr;
+    std::atomic<float>* codecPreviewParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };

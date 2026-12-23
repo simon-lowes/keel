@@ -164,6 +164,7 @@ namespace keel
             { ids::keyLowEnd, "Key low end: with a key, the low-end hold times itself from the key's bass, not this track's. Two instances keyed by the same mix then hold alike and keep their balance. Off keeps earlier sessions exactly as they were." },
             { ids::aim, "Aim: moves Input until the master's integrated loudness reaches the target, then holds. Play the whole song (Reset the meters first to aim from the start); it never moves anything but Input." },
             { ids::aimTarget, "Aim target: the integrated loudness Aim steers the master to, in LUFS." },
+            { ids::codecPreview, "Codec preview: plays the master encoded and decoded, a quarter of a second late, and reads its true peak. Never in a bounce." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::deliveryTarget, "Custom target: the integrated loudness your delivery asks for, in LUFS." },
             { ids::deliveryTolerance, "Custom tolerance: how far either side of the target still complies, in LU. 0 means the target exactly, as displayed." },
@@ -265,6 +266,7 @@ namespace keel
         addCombo (dither, ids::dither, ditherAttachment);
         addCombo (ditherShape, ids::ditherShape, ditherShapeAttachment);
         addCombo (deliveryCheck, ids::deliveryCheck, deliveryAttachment);
+        addCombo (codecPreview, ids::codecPreview, codecAttachment);
 
         {
             const char* customIds[] = { ids::deliveryTarget, ids::deliveryTolerance, ids::deliveryPeak };
@@ -727,8 +729,18 @@ namespace keel
 
         const int samples = processor.currentLatency();
         const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
-        latency.setText ("Latency " + juce::String (samples) + " samples (" + juce::String (1000.0 * samples / rate, 2) + " ms)",
-                         juce::dontSendNotification);
+        // The codec preview's reading, beside its box while one is on; otherwise the latency.
+        const int codecChoice = juce::roundToInt (processor.parameters.getRawParameterValue (ids::codecPreview)->load());
+        const float decoded = processor.meters.codecTruePeak.load();
+        const bool over = codecChoice > 0 && decoded > 0.0f; // false for no reading (NaN)
+        latency.setColour (juce::Label::textColourId, over ? colours::warning : colours::dimText);
+        if (codecChoice > 0)
+            latency.setText (std::isnan (decoded) ? juce::String ("Decoded peak --")
+                                                  : "Decoded peak " + formatDb (decoded, "dBTP") + (over ? ": will clip" : ""),
+                             juce::dontSendNotification);
+        else
+            latency.setText ("Latency " + juce::String (samples) + " samples (" + juce::String (1000.0 * samples / rate, 2) + " ms)",
+                             juce::dontSendNotification);
 
         juce::String status;
         if (mode == 1)
@@ -952,7 +964,8 @@ namespace keel
             deliveryCheck.setBounds (meterArea.getX(), 306, 140, 22);
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
-        latency.setBounds (meterArea.getX() - 4, 378, meterArea.getWidth(), 20);
+        latency.setBounds (meterArea.getX() - 4, 378, meterArea.getWidth() - 120, 20);
+        codecPreview.setBounds (meterArea.getRight() - 112, 377, 112, 22);
 
         // Advanced panel: timing and clipper (eight) above; low end, detection and stereo, and key (nine) below.
         advancedArea = { 0, compactHeight - 30, getWidth(), advancedHeight - compactHeight };

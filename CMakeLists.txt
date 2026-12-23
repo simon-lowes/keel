@@ -52,6 +52,10 @@ include(cmake/Dependencies.cmake)
 add_subdirectory(source/engine)
 add_subdirectory(tools/measure)
 
+if(KEEL_BUILD_PLUGIN OR KEEL_BUILD_TESTS)
+    add_subdirectory(source/codec)
+endif()
+
 if(KEEL_BUILD_PLUGIN)
     add_subdirectory(source/plugin)
 endif()

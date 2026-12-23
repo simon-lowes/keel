@@ -160,9 +160,19 @@ With Dither on, Keel leaves just enough room under the ceiling (0.002 dB at 16-b
 - **A** and **B** hold two complete sets of settings, each with its own undo steps. B starts as a copy of A. **Copy** makes the set you aren't hearing the same as the one you are. Both are saved with the session.
 - What you listen to, Streaming Preview and Delivery Check stay the same in A and B, so you can switch between them in **Compare** or with a preview on. If A and B use different Oversampling, True Peak or Lookahead settings, the latency changes with them and your host may pause briefly.
 
+## Codec preview
+
+The box under the meters (**No codec** by default) plays the master as listeners get it: encoded and decoded again, as Opus (96, 128 or 192 kbit/s) or Vorbis (about 96, 160 or 320 kbit/s).
+
+- **Decoded peak**, beside the box, is the highest true peak after decoding. Lossy encoding can push peaks up; above 0 dBTP it turns orange, because many players will clip there. Lower **Ceiling** until it doesn't. **Reset** clears it along with the other meters.
+- You hear the preview about a quarter of a second late, so meters and picture run slightly ahead of the sound. The latency your host is told doesn't change.
+- The other meters keep showing the real master. **Delta** plays without the codec.
+- An offline bounce is always the real master, even with a codec left on. When your host records or bounces in real time, choose **No codec** first.
+- It uses extra CPU, but only while a codec is chosen.
+
 ## Presets
 
-**Presets** saves every setting under a name of your own and loads it in any session, in any host. Choose **Save as...**, type a name and press Enter; if the name is taken, Enter again replaces it. Loading a preset is one undo step. What you listen to, Streaming Preview and Delivery Check aren't part of it.
+**Presets** saves every setting under a name of your own and loads it in any session, in any host. Choose **Save as...**, type a name and press Enter; if the name is taken, Enter again replaces it. Loading a preset is one undo step. What you listen to, Streaming Preview, Codec Preview and Delivery Check aren't part of it.
 
 Each preset is one small file, so you can copy them between computers. **Show the presets folder** opens the place they're kept, which is also where to rename or delete them:
 

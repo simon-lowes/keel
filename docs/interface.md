@@ -72,6 +72,23 @@ the session, only when it isn't 100 %.
   written exactly as before. An earlier Keel ignores the child and plays the set
   that was playing.
 
+## Codec preview (`source/codec`)
+
+JUCE-free like the engine, but a library of its own because it runs a thread.
+
+- `CodecStream` encodes and decodes stereo audio with libopus or libvorbis and
+  lines the result up with its input to the sample. It decodes in floating
+  point, so peaks over full scale survive to be measured (8x true-peak grid, at
+  the codec's rate). Opus works at 48 kHz; Vorbis at 44.1 or 48 kHz.
+- `CodecPreview` joins it to the audio thread through two rings of samples. The
+  audio thread only copies: no locks, no allocation, no waiting. It plays what
+  was decoded of the master 0.25 s plus one block ago; if the thread is late,
+  the plain master from the same moment plays instead.
+- The thread exists only while a codec is chosen, started and stopped from the
+  message thread (`KeelProcessor::applyCodecPreview`).
+- `ListenStage` meters the real master first, then plays the preview in its
+  place. Offline renders never go through it.
+
 ## Presets (`source/plugin/PresetStore.h`)
 
 One XML file per preset in the user's own folder, holding the same settings as

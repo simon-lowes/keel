@@ -9,6 +9,7 @@ add_executable(keel_tests
     LowEndTests.cpp
     DetectionTests.cpp
     ClipperTests.cpp
+    CodecPreviewTests.cpp
     MacrosTests.cpp
     ListenStageTests.cpp
     DitherTests.cpp
@@ -22,7 +23,7 @@ add_executable(keel_tests
     LoudnessAimTests.cpp
     SteadyLinkTests.cpp)
 
-target_link_libraries(keel_tests PRIVATE keel_engine Catch2::Catch2WithMain)
+target_link_libraries(keel_tests PRIVATE keel_engine keel_codec Catch2::Catch2WithMain)
 target_include_directories(keel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 include(CTest)

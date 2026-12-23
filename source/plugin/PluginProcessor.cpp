@@ -54,6 +54,7 @@ namespace
     const juce::ParameterID steadyLinkId { ids::steadyLink, 1 };
     const juce::ParameterID aimId { ids::aim, 1 };
     const juce::ParameterID aimTargetId { ids::aimTarget, 1 };
+    const juce::ParameterID codecPreviewId { ids::codecPreview, 1 };
 
     constexpr float inputLowestDb = 0.0f, inputHighestDb = 24.0f;
 
@@ -232,6 +233,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // Steady link: 0% is off, so earlier sessions play exactly as before.
     layout.add (std::make_unique<Float> (steadyLinkId, "Steady Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 0.0f,
                                          Attributes().withLabel ("%")));
+    // Codec preview: hear and meter the master as a listener gets it. Off by default.
+    {
+        juce::StringArray names;
+        for (const auto& choice : codecChoices)
+            names.add (choice.name);
+        layout.add (std::make_unique<juce::AudioParameterChoice> (codecPreviewId, "Codec Preview", names, 0));
+    }
+
     return layout;
 }
 
@@ -282,6 +291,7 @@ KeelProcessor::KeelProcessor()
     steadyLinkParam = parameters.getRawParameterValue (steadyLinkId.getParamID());
     aimParam = parameters.getRawParameterValue (aimId.getParamID());
     aimTargetParam = parameters.getRawParameterValue (aimTargetId.getParamID());
+    codecPreviewParam = parameters.getRawParameterValue (codecPreviewId.getParamID());
     aim.setGainRange (inputLowestDb, inputHighestDb);
 
     // Latency changes (oversampling, true peak, look-ahead) are reported from the message thread.
@@ -354,6 +364,12 @@ void KeelProcessor::timerCallback()
     if (needed != getLatencySamples())
         setLatencySamples (needed);
     applyAim();
+    applyCodecPreview();
+}
+
+void KeelProcessor::applyCodecPreview()
+{
+    codecPreview.setCodec (juce::roundToInt (codecPreviewParam->load()));
 }
 
 void KeelProcessor::applyAim()
@@ -446,6 +462,8 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
             maxLatency = juce::jmax (maxLatency, limiter.latencyFor (candidate));
         }
     listen.prepare (sampleRate, channels, maxBlock, maxLatency);
+    codecPreview.prepare (sampleRate, maxBlock);
+    applyCodecPreview();
 
     limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
@@ -504,12 +522,14 @@ void KeelProcessor::processAll (juce::AudioBuffer<float>& buffer, bool bypassed)
     {
         limiter.reset();
         listen.clearAudio();
+        codecPreview.reset();
         inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
     }
 
     if (meterResetRequested.exchange (false))
     {
         listen.resetIntegrated();
+        codecPreview.resetPeak();
         aim.reset(); // Aim's history of the song starts again with the meters'
         aimSamplesToHop = aimHopSamples;
         aimHasTarget.store (false);
@@ -569,6 +589,11 @@ void KeelProcessor::processAll (juce::AudioBuffer<float>& buffer, bool bypassed)
         limiter.process (chunk, used, count, keyCount > 0 ? keyChunk : nullptr, keyCount);
         deepest = juce::jmax (deepest, -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), -100.0f));
 
+        // The codec preview: not in a bounce, which is always the master itself, and not in
+        // Delta, where its delay would leave nothing lined up.
+        const bool encoded = codecPreview.process (chunk, used, count, ! isNonRealtime(), listenSettings.mode != ListenStage::Mode::delta);
+        listenSettings.heardInstead = encoded ? codecPreview.heard() : nullptr;
+
         listen.render (chunk, used, count, latencyNeeded.load(), listenSettings);
         if (aimOn)
             runAim (count);
@@ -598,6 +623,8 @@ void KeelProcessor::publishMeters (float gainReduction) noexcept
     };
     meters.distortion = reading (distortion.hasRecentReading(), distortion.getRecentDb());
     meters.distortionOverall = reading (distortion.hasOverallReading(), distortion.getOverallDb());
+    const float decoded = codecPreview.getTruePeak();
+    meters.codecTruePeak = decoded > 0.0f ? juce::Decibels::gainToDecibels (decoded, floor) : std::numeric_limits<float>::quiet_NaN();
     meters.gainReduction = gainReduction;
 
     float previous = meters.gainReductionPeak.load();

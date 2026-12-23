@@ -32,3 +32,8 @@ if(KEEL_BUILD_TESTS)
         GIT_SHALLOW    TRUE)
     FetchContent_MakeAvailable(Catch2)
 endif()
+
+# Opus and Vorbis, for the codec preview (the measurement harness alone doesn't need them).
+if(KEEL_BUILD_PLUGIN OR KEEL_BUILD_TESTS)
+    include(cmake/CodecLibraries.cmake)
+endif()
