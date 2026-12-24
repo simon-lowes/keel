@@ -44,6 +44,7 @@ public:
     void prepare (double sampleRate, int numChannels);
     void reset() noexcept;            // everything
     void resetIntegrated() noexcept;  // integrated, range and peaks only
+    void clearAudio() noexcept;       // the filters' memory only: playback starts afresh, readings stay
 
     /** Weight of a channel in the sum (1 by default; 1.41 for surrounds). */
     void setChannelWeight (int channel, double weight) noexcept;

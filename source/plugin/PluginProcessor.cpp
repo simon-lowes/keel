@@ -1,8 +1,8 @@
 #include "PluginProcessor.h"
 
 #include "DeliverySpec.h"
+#include "EditorWindow.h"
 #include "Parameters.h"
-#include "PluginEditor.h"
 
 namespace keel
 {
@@ -10,6 +10,7 @@ namespace keel
 namespace
 {
     // Parameter IDs live in Parameters.h.
+    const juce::Identifier interfaceScaleProperty { "interfaceScale" };
     const juce::ParameterID inputId { ids::input, 1 };
     const juce::ParameterID ceilingId { ids::ceiling, 1 };
     const juce::ParameterID attackId { ids::attack, 1 };
@@ -53,6 +54,7 @@ namespace
     const juce::ParameterID steadyLinkId { ids::steadyLink, 1 };
     const juce::ParameterID aimId { ids::aim, 1 };
     const juce::ParameterID aimTargetId { ids::aimTarget, 1 };
+    const juce::ParameterID codecPreviewId { ids::codecPreview, 1 };
 
     constexpr float inputLowestDb = 0.0f, inputHighestDb = 24.0f;
 
@@ -231,6 +233,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout KeelProcessor::createLayout(
     // Steady link: 0% is off, so earlier sessions play exactly as before.
     layout.add (std::make_unique<Float> (steadyLinkId, "Steady Link", juce::NormalisableRange<float> { 0.0f, 100.0f, 1.0f }, 0.0f,
                                          Attributes().withLabel ("%")));
+    // Codec preview: hear and meter the master as a listener gets it. Off by default.
+    {
+        juce::StringArray names;
+        for (const auto& choice : codecChoices)
+            names.add (choice.name);
+        layout.add (std::make_unique<juce::AudioParameterChoice> (codecPreviewId, "Codec Preview", names, 0));
+    }
+
     return layout;
 }
 
@@ -239,7 +249,8 @@ KeelProcessor::KeelProcessor()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
                           .withInput ("Side-chain", juce::AudioChannelSet::stereo(), false)),
-      parameters (*this, nullptr, "Keel", createLayout())
+      parameters (*this, nullptr, "Keel", createLayout()),
+      settingsHistory (*this)
 {
     inputParam = parameters.getRawParameterValue (inputId.getParamID());
     ceilingParam = parameters.getRawParameterValue (ceilingId.getParamID());
@@ -280,6 +291,7 @@ KeelProcessor::KeelProcessor()
     steadyLinkParam = parameters.getRawParameterValue (steadyLinkId.getParamID());
     aimParam = parameters.getRawParameterValue (aimId.getParamID());
     aimTargetParam = parameters.getRawParameterValue (aimTargetId.getParamID());
+    codecPreviewParam = parameters.getRawParameterValue (codecPreviewId.getParamID());
     aim.setGainRange (inputLowestDb, inputHighestDb);
 
     // Latency changes (oversampling, true peak, look-ahead) are reported from the message thread.
@@ -352,16 +364,26 @@ void KeelProcessor::timerCallback()
     if (needed != getLatencySamples())
         setLatencySamples (needed);
     applyAim();
+    applyCodecPreview();
+}
+
+void KeelProcessor::applyCodecPreview()
+{
+    codecPreview.setCodec (juce::roundToInt (codecPreviewParam->load()));
 }
 
 void KeelProcessor::applyAim()
 {
+    // A bounce outruns this timer's clock: moves would land at random, a different master each time.
+    if (isNonRealtime())
+        return;
     if (aimParam->load() < 0.5f || aimState.load() == AimState::off || ! aimHasTarget.load())
         return;
     const float wanted = aimGainDb.load();
     if (! std::isfinite (wanted) || std::abs (wanted - inputParam->load()) <= 0.005f)
         return;
     auto* parameter = parameters.getParameter (inputId.getParamID());
+    const SettingsHistory::Unrecorded quiet (settingsHistory);
     parameter->beginChangeGesture();
     parameter->setValueNotifyingHost (parameter->convertTo0to1 (wanted));
     parameter->endChangeGesture();
@@ -417,6 +439,7 @@ bool KeelProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
 void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    audioResetRequested = false; // everything is made afresh here
     if (! std::isfinite (sampleRate) || sampleRate < 8000.0)
         sampleRate = 48000.0;
     else
@@ -439,6 +462,8 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
             maxLatency = juce::jmax (maxLatency, limiter.latencyFor (candidate));
         }
     listen.prepare (sampleRate, channels, maxBlock, maxLatency);
+    codecPreview.prepare (sampleRate, maxBlock);
+    applyCodecPreview();
 
     limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
@@ -457,6 +482,16 @@ void KeelProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 }
 
 void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) KEEL_NONBLOCKING
+{
+    processAll (buffer, false);
+}
+
+void KeelProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) KEEL_NONBLOCKING
+{
+    processAll (buffer, true);
+}
+
+void KeelProcessor::processAll (juce::AudioBuffer<float>& buffer, bool bypassed) noexcept KEEL_NONBLOCKING
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -483,9 +518,18 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     limiter.setSettings (effectiveSettings());
     latencyNeeded = limiter.getLatencySamples();
 
+    if (audioResetRequested.exchange (false))
+    {
+        limiter.reset();
+        listen.clearAudio();
+        codecPreview.reset();
+        inputGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
+    }
+
     if (meterResetRequested.exchange (false))
     {
         listen.resetIntegrated();
+        codecPreview.resetPeak();
         aim.reset(); // Aim's history of the song starts again with the meters'
         aimSamplesToHop = aimHopSamples;
         aimHasTarget.store (false);
@@ -501,13 +545,15 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         return;
 
     inputGain.setTargetValue (juce::Decibels::decibelsToGain (inputParam->load()));
-    const auto listenSettings = readListenSettings (inputGain.getTargetValue());
+    auto listenSettings = readListenSettings (inputGain.getTargetValue());
+    listenSettings.bypass = bypassed;
     auto* const* channels = main.getArrayOfWritePointers();
     float* chunk[16];
     const float* keyChunk[16];
     float deepest = 0.0f;
     const int used = juce::jmin (numChannels, 16);
-    const bool aimOn = aimWasOn;
+    // Aim waits while nobody hears what it does, and holds Input still through a bounce.
+    const bool aimOn = aimWasOn && ! bypassed && ! isNonRealtime();
 
     for (int start = 0; start < numSamples;)
     {
@@ -543,6 +589,11 @@ void KeelProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         limiter.process (chunk, used, count, keyCount > 0 ? keyChunk : nullptr, keyCount);
         deepest = juce::jmax (deepest, -juce::Decibels::gainToDecibels (limiter.getCurrentGain(), -100.0f));
 
+        // The codec preview: not in a bounce, which is always the master itself, and not in
+        // Delta, where its delay would leave nothing lined up.
+        const bool encoded = codecPreview.process (chunk, used, count, ! isNonRealtime(), listenSettings.mode != ListenStage::Mode::delta);
+        listenSettings.heardInstead = encoded ? codecPreview.heard() : nullptr;
+
         listen.render (chunk, used, count, latencyNeeded.load(), listenSettings);
         if (aimOn)
             runAim (count);
@@ -572,6 +623,8 @@ void KeelProcessor::publishMeters (float gainReduction) noexcept
     };
     meters.distortion = reading (distortion.hasRecentReading(), distortion.getRecentDb());
     meters.distortionOverall = reading (distortion.hasOverallReading(), distortion.getOverallDb());
+    const float decoded = codecPreview.getTruePeak();
+    meters.codecTruePeak = decoded > 0.0f ? juce::Decibels::gainToDecibels (decoded, floor) : std::numeric_limits<float>::quiet_NaN();
     meters.gainReduction = gainReduction;
 
     float previous = meters.gainReductionPeak.load();
@@ -582,13 +635,19 @@ void KeelProcessor::publishMeters (float gainReduction) noexcept
 
 juce::AudioProcessorEditor* KeelProcessor::createEditor()
 {
-    return new KeelEditor (*this);
+    return new EditorWindow (*this);
 }
 
 void KeelProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = parameters.copyState();
     state.setProperty ("stateVersion", stateVersion, nullptr);
+    settingsHistory.save (state);
+    // Only when it isn't 100 %, so other sessions are written as before.
+    const float scale = interfaceScale.load();
+    state.removeProperty (interfaceScaleProperty, nullptr);
+    if (std::abs (scale - 1.0f) > 1.0e-3f)
+        state.setProperty (interfaceScaleProperty, scale, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -621,6 +680,9 @@ void KeelProcessor::setStateInformation (const void* data, int sizeInBytes)
                 }
             }
 
+            settingsHistory.load (tree);
+            const auto scale = static_cast<float> (tree.getProperty (interfaceScaleProperty, 1.0f));
+            interfaceScale = std::isfinite (scale) ? scale : 1.0f; // the window holds it to its limits
             parameters.replaceState (tree);
             aimHasTarget.store (false);
             aimGainDb.store (inputParam->load());

@@ -1,8 +1,11 @@
 # Tests that load the whole plug-in: parameters, state, listening and the interface,
 # as a host drives them.
 add_executable(keel_plugin_tests
+    EditorWindowTests.cpp
     Main.cpp
-    PluginTests.cpp)
+    PluginTests.cpp
+    PresetTests.cpp
+    SettingsHistoryTests.cpp)
 
 target_link_libraries(keel_plugin_tests PRIVATE Keel Catch2::Catch2)
 target_include_directories(keel_plugin_tests PRIVATE

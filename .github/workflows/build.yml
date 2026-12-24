@@ -89,7 +89,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/_deps
-          key: deps-${{ matrix.artifact }}-${{ matrix.container || matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-${{ matrix.artifact }}-${{ matrix.container || matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/CodecLibraries.cmake') }}
 
       - name: Configure
         shell: bash
@@ -369,7 +369,7 @@ jobs:
           path: |
             build-i686/_deps
             pluginval-i686/build/pluginval_artefacts
-          key: deps-linux-i686-${{ hashFiles('cmake/Dependencies.cmake', '.github/scripts/linux-i686.sh', '.github/scripts/patch-pluginval.py') }}
+          key: deps-linux-i686-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/CodecLibraries.cmake', '.github/scripts/linux-i686.sh', '.github/scripts/patch-pluginval.py') }}
 
       - name: Build, test and validate
         run: |
@@ -597,7 +597,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build/_deps
-          key: deps-ubuntu-24.04-${{ hashFiles('cmake/Dependencies.cmake') }}
+          # Per compiler: build/_deps holds JUCE's own CMake cache, which names the compiler.
+          key: deps-ubuntu-24.04-${{ matrix.clang && 'clang-20' || 'gcc' }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/CodecLibraries.cmake') }}
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DKEEL_BUILD_CLAP=OFF -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DKEEL_SANITIZE=${{ matrix.sanitize }}

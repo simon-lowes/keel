@@ -261,3 +261,40 @@ TEST_CASE ("ListenStage guards non-positive channel and sample counts without OO
     for (float s : right)
         REQUIRE (std::isfinite (s));
 }
+
+TEST_CASE ("clearAudio drops what the stage holds and keeps its readings", "[listen]")
+{
+    constexpr int block = 256, delay = 300;
+    keel::ListenStage stage;
+    stage.prepare (48000.0, 2, block, 1024);
+    keel::ListenStage::Settings settings;
+    settings.bypass = true; // what comes out is what the delay holds
+
+    std::vector<float> data (block);
+    float* channels[] = { data.data(), data.data() };
+    const auto run = [&] (int blocks, float level)
+    {
+        float loudest = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (std::size_t i = 0; i < data.size(); ++i)
+                data[i] = (i / 24) % 2 == 0 ? level : -level;
+            stage.captureDry (channels, 2, block);
+            stage.render (channels, 2, block, delay, settings);
+            for (float v : data)
+                loudest = std::max (loudest, std::abs (v));
+        }
+        return loudest;
+    };
+
+    run (400, 0.5f);
+    const double integrated = stage.getOutputMeter().getIntegrated(), peak = stage.getOutputMeter().getTruePeakDb();
+    REQUIRE (std::isfinite (integrated));
+    REQUIRE (stage.getDistortionMeter().hasOverallReading());
+
+    stage.clearAudio();
+    CHECK (stage.getOutputMeter().getIntegrated() == integrated);
+    CHECK (stage.getOutputMeter().getTruePeakDb() == peak);
+    CHECK (stage.getDistortionMeter().hasOverallReading());
+    CHECK (run (10, 0.0f) == 0.0f);
+}

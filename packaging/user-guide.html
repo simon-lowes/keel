@@ -116,6 +116,9 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 <li><a href="#first-look" id="toc-first-look">First look</a></li>
 <li><a href="#styles" id="toc-styles">Styles</a></li>
 <li><a href="#controls" id="toc-controls">Controls</a></li>
+<li><a href="#undo-a-and-b" id="toc-undo-a-and-b">Undo, A and B</a></li>
+<li><a href="#codec-preview" id="toc-codec-preview">Codec preview</a></li>
+<li><a href="#presets" id="toc-presets">Presets</a></li>
 <li><a href="#listening" id="toc-listening">Listening</a></li>
 <li><a href="#aim" id="toc-aim">Aim</a></li>
 <li><a href="#meters-cost-and-delivery-check" id="toc-meters-cost-and-delivery-check">Meters, cost and delivery check</a></li>
@@ -157,17 +160,19 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 <li><code>/Library/Application Support/Keel</code></li>
 </ul>
 <div class="sourceCode" id="cb2"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> p <span class="kw">in</span> au vst3 clap app docs<span class="kw">;</span> <span class="cf">do</span> <span class="fu">sudo</span> pkgutil <span class="at">--forget</span> com.keel.keel.<span class="va">$p</span><span class="kw">;</span> <span class="cf">done</span></span></code></pre></div>
+<p>Your own presets are left where they are (see <a href="#presets">Presets</a>); delete their folder too if you don’t want them.</p>
 <h2 id="finding-it-in-your-host">Finding it in your host</h2>
 <p>If Keel doesn’t appear, rescan plug-ins in your host. Logic Pro lists it under <strong>Audio Units &gt; Keel</strong>.</p>
 <h1 id="first-look">First look</h1>
 <p>The window is arranged into five areas:</p>
 <ul>
-<li><strong>Top bar</strong>: what you hear (<strong>Output</strong>, <strong>Compare</strong>, <strong>Delta</strong>), <strong>Streaming Preview</strong> (Off, −14 LUFS, −16 LUFS, Custom), and the exact <strong>Latency</strong> reported to your host in samples and milliseconds.</li>
+<li><strong>Top bar</strong>: what you hear (<strong>Output</strong>, <strong>Compare</strong>, <strong>Delta</strong>), <strong>Streaming Preview</strong> (Off, −14 LUFS, −16 LUFS, Custom), <strong>Undo</strong> and <strong>Redo</strong>, and the <strong>A</strong> and <strong>B</strong> settings (see <a href="#undo-a-and-b">Undo, A and B</a>).</li>
 <li><strong>Main controls</strong>: <strong>Input</strong>, <strong>Ceiling</strong>, <strong>Aim</strong>, <strong>Style</strong>, <strong>True Peak</strong> (with its grid and <strong>Tight</strong>), <strong>Fine Peaks</strong>, <strong>Oversampling</strong>, <strong>DC Filter</strong>, <strong>Dither</strong>, and the three macros (<strong>Punch / Density</strong>, <strong>Low-end Stability</strong>, <strong>Edge</strong>).</li>
-<li><strong>Meters</strong>: ten seconds of gain-reduction history; Momentary, Short-term and Integrated loudness, Loudness Range, True Peak, current gain reduction, input Short-term loudness, <strong>Gained</strong> and <strong>Distortion</strong>, and <strong>Delivery Check</strong> beneath them. The meters always show the real master, whatever listening mode is chosen.</li>
+<li><strong>Meters</strong>: ten seconds of gain-reduction history; Momentary, Short-term and Integrated loudness, Loudness Range, True Peak, current gain reduction, input Short-term loudness, <strong>Gained</strong> and <strong>Distortion</strong>, with <strong>Delivery Check</strong> and the exact <strong>Latency</strong> reported to your host beneath them. The meters always show the real master, whatever listening mode is chosen.</li>
 <li><strong>Advanced panel</strong>: opens beneath the main controls to expose every detailed parameter (Timing, Clipper, Low End, Detection and Stereo, Key). When a macro moves a control, a gold arc runs from the control’s own setting to where it now sits.</li>
 <li><strong>Help bar</strong>: along the bottom, showing a one-line explanation of whatever control the pointer is over.</li>
 </ul>
+<p>To resize the window, drag its bottom-right corner (or its edge, where your host allows it), from 75 % to 200 %. The size is kept with the session.</p>
 <h1 id="styles">Styles</h1>
 <p>A <strong>Style</strong> is a starting point that sets the timing, low-end, detection, stereo and clipper controls and returns the three macros to 0 %. Input, Ceiling, Lookahead, True Peak, Tight, Fine Peaks, DC Filter, Oversampling, Exact Clip, Key Input, Key Gain, Key Low End, Steady Link, Aim, Dither and Listening are left alone. As soon as any style parameter differs, the box reads <strong>Custom</strong>.</p>
 <table>
@@ -470,6 +475,29 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 </tbody>
 </table>
 <p>With Dither on, Keel leaves just enough room under the ceiling (0.002 dB at 16-bit, or 0.006 dB with Hearing) so the dithered output still never crosses the ceiling.</p>
+<h1 id="undo-a-and-b">Undo, A and B</h1>
+<ul>
+<li><strong>Undo</strong> and <strong>Redo</strong> step through your last 200 changes, including a change of style. The keys are Cmd+Z and Shift+Cmd+Z on macOS, Ctrl+Z and Ctrl+Y (or Shift+Ctrl+Z) elsewhere; some hosts keep these keys for themselves. Host automation and the moves Aim makes aren’t steps, and undoing leaves them alone, except that undoing the <strong>Aim</strong> switch also puts <strong>Input</strong> back where it was. Undo starts afresh when a session loads.</li>
+<li><strong>A</strong> and <strong>B</strong> hold two complete sets of settings, each with its own undo steps. B starts as a copy of A. <strong>Copy</strong> makes the set you aren’t hearing the same as the one you are. Both are saved with the session.</li>
+<li>What you listen to, Streaming Preview and Delivery Check stay the same in A and B, so you can switch between them in <strong>Compare</strong> or with a preview on. If A and B use different Oversampling, True Peak or Lookahead settings, the latency changes with them and your host may pause briefly.</li>
+</ul>
+<h1 id="codec-preview">Codec preview</h1>
+<p>The box under the meters (<strong>No codec</strong> by default) plays the master as listeners get it: encoded and decoded again, as Opus (96, 128 or 192 kbit/s) or Vorbis (about 96, 160 or 320 kbit/s).</p>
+<ul>
+<li><strong>Decoded peak</strong>, beside the box, is the highest true peak after decoding. Lossy encoding can push peaks up; above 0 dBTP it turns orange, because many players will clip there. Lower <strong>Ceiling</strong> until it doesn’t. <strong>Reset</strong> clears it along with the other meters.</li>
+<li>You hear the preview about a quarter of a second late, so meters and picture run slightly ahead of the sound. The latency your host is told doesn’t change.</li>
+<li>The other meters keep showing the real master. <strong>Delta</strong> plays without the codec.</li>
+<li>An offline bounce is always the real master, even with a codec left on. When your host records or bounces in real time, choose <strong>No codec</strong> first.</li>
+<li>It uses extra CPU, but only while a codec is chosen.</li>
+</ul>
+<h1 id="presets">Presets</h1>
+<p><strong>Presets</strong> saves every setting under a name of your own and loads it in any session, in any host. Choose <strong>Save as…</strong>, type a name and press Enter; if the name is taken, Enter again replaces it. Loading a preset is one undo step. What you listen to, Streaming Preview, Codec Preview and Delivery Check aren’t part of it.</p>
+<p>Each preset is one small file, so you can copy them between computers. <strong>Show the presets folder</strong> opens the place they’re kept, which is also where to rename or delete them:</p>
+<ul>
+<li>macOS: <code>~/Library/Application Support/Keel/Presets</code></li>
+<li>Windows: <code>%APPDATA%\Keel\Presets</code></li>
+<li>Linux: <code>~/.config/Keel/Presets</code></li>
+</ul>
 <h1 id="listening">Listening</h1>
 <p>Switching listening modes crossfades cleanly over about 10 ms. <strong>Output</strong> mode is bit-identical to the master.</p>
 <ul>
@@ -478,12 +506,14 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 <li><strong>Delta</strong>: plays <code>input × input gain − output</code> — only what the limiter took away. Silent when no limiting occurs.</li>
 <li><strong>Streaming Preview</strong>: turns louder masters down to the chosen target (<strong>−14 LUFS</strong>, <strong>−16 LUFS</strong>, or <strong>Custom</strong> from −24 to −6 LUFS) and turns quieter masters up only as far as −1 dBTP allows, so you hear how streaming normalisation treats the track. The meters always show the real master.</li>
 </ul>
+<p>Your host’s own <strong>bypass</strong> button plays the untouched input, kept in time with the rest of the session, and fades rather than clicks. It isn’t level-matched, so use <strong>Compare</strong> to judge the sound. The meters go on showing the master, and Aim waits until bypass is off.</p>
 <h1 id="aim">Aim</h1>
 <p><strong>Aim</strong> automatically moves <strong>Input</strong> until the master’s integrated loudness reaches <strong>Aim Target</strong> (−24 to −6 LUFS, default −14 LUFS), then holds.</p>
 <ul>
 <li>Press <strong>Reset</strong> on the meters, switch <strong>Aim</strong> on, and play the song from start to finish.</li>
 <li>Aim learns what the limiter does to loudness per drive level and solves over everything heard so far, so one play of a song is enough for the final Input setting to bounce within about 0.3 LU of the target.</li>
 <li>Aim moves only <strong>Input</strong> (recorded as normal host automation); it never changes Ceiling or any other control, and stops at 0 or 24 dB if the target is out of reach.</li>
+<li>In an offline bounce Aim holds <strong>Input</strong> where it is, so every bounce is the same. Play the song through first, then bounce.</li>
 </ul>
 <h1 id="meters-cost-and-delivery-check">Meters, cost and delivery check</h1>
 <p>All loudness meters follow ITU-R BS.1770-5 and EBU R 128 (checked against EBU Tech 3341 and 3342). <strong>Integrated</strong> loudness runs over the whole session since <strong>Reset</strong> (no 5-minute window cutoff).</p>
@@ -535,7 +565,7 @@ th, td, h1 { border-color: #3a3e43; } a { color: #8cb8ec; }
 </tbody>
 </table>
 <h1 id="latency-and-measurements">Latency and measurements</h1>
-<p>Keel displays its exact latency in samples and milliseconds in the top bar; what is shown is exactly what is reported to your host and verified by tests in every mode.</p>
+<p>Keel displays its exact latency in samples and milliseconds under the meters; what is shown is exactly what is reported to your host and verified by tests in every mode.</p>
 <p>At default settings (Clear, 4× oversampling, True Peak 8×, Lookahead 5 ms, 44.1 kHz), latency is <strong>442 samples (10.02 ms)</strong>. Shortening <strong>Lookahead</strong> to 1.5 ms reduces it to <strong>287 samples (6.51 ms)</strong>.</p>
 <p>Keel regenerates a full measurement report (<code>docs/measurements/report.md</code>) on every CI build — covering ceiling overs, latency, null tests, THD+N, intermodulation, clipper aliasing, meter compliance, dither noise floors, Aim accuracy, and objective perceptual scores (ViSQOL).</p>
 <h1 id="reporting-bugs">Reporting bugs</h1>

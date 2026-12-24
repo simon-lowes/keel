@@ -7,6 +7,9 @@ GPL.
 |---|---|---|---|
 | [JUCE](https://github.com/juce-framework/JUCE) | 9.0.4 | JUCE Starter / commercial licence (not AGPL) | Plug-in wrappers, GUI |
 | [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions) | 7adee3a | MIT | CLAP format |
+| [Opus](https://opus-codec.org) (libopus) | 1.6.1 | BSD-3-Clause, with royalty-free patent licences | Codec preview (monitoring only) |
+| [Vorbis](https://xiph.org/vorbis/) (libvorbis) | 1.3.7 | BSD-3-Clause | Codec preview (monitoring only) |
+| [Ogg](https://xiph.org/ogg/) (libogg; Vorbis needs its packet code) | 1.3.6 | BSD-3-Clause | Codec preview (monitoring only) |
 | [Catch2](https://github.com/catchorg/Catch2) | 3.9.1 | BSL-1.0 | Tests only, not shipped |
 | [pluginval](https://github.com/Tracktion/pluginval) | 1.0.4 | GPL-3.0 | CI test tool only, never shipped |
 | [clap-validator](https://github.com/free-audio/clap-validator) | 0.3.2 | MIT | CI test tool only, never shipped |

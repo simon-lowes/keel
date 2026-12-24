@@ -76,4 +76,8 @@ namespace keel::ids
     // (LoudnessAim). Off by default; it only ever moves the Input control.
     inline constexpr const char* aim = "aim";
     inline constexpr const char* aimTarget = "aimTarget";
+
+    // Codec preview: plays (and meters) the master encoded and decoded again
+    // (CodecPreview). Off by default; monitoring only, never in a bounce.
+    inline constexpr const char* codecPreview = "codecPreview";
 } // namespace keel::ids

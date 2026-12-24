@@ -164,6 +164,7 @@ namespace keel
             { ids::keyLowEnd, "Key low end: with a key, the low-end hold times itself from the key's bass, not this track's. Two instances keyed by the same mix then hold alike and keep their balance. Off keeps earlier sessions exactly as they were." },
             { ids::aim, "Aim: moves Input until the master's integrated loudness reaches the target, then holds. Play the whole song (Reset the meters first to aim from the start); it never moves anything but Input." },
             { ids::aimTarget, "Aim target: the integrated loudness Aim steers the master to, in LUFS." },
+            { ids::codecPreview, "Codec preview: plays the master encoded and decoded, a quarter of a second late, and reads its true peak. Never in a bounce." },
             { ids::deliveryCheck, "Delivery check: compares integrated loudness and true peak with a broadcast or streaming spec. Never changes the sound." },
             { ids::deliveryTarget, "Custom target: the integrated loudness your delivery asks for, in LUFS." },
             { ids::deliveryTolerance, "Custom tolerance: how far either side of the target still complies, in LU. 0 means the target exactly, as displayed." },
@@ -183,8 +184,9 @@ namespace keel
     }
 
     KeelEditor::KeelEditor (KeelProcessor& p)
-        : AudioProcessorEditor (p), processor (p)
+        : processor (p)
     {
+        setWantsKeyboardFocus (true); // a click on the background takes the undo keys
 
         // Main controls and macros.
         addKnob (ids::input, "Input", false);
@@ -264,6 +266,7 @@ namespace keel
         addCombo (dither, ids::dither, ditherAttachment);
         addCombo (ditherShape, ids::ditherShape, ditherShapeAttachment);
         addCombo (deliveryCheck, ids::deliveryCheck, deliveryAttachment);
+        addCombo (codecPreview, ids::codecPreview, codecAttachment);
 
         {
             const char* customIds[] = { ids::deliveryTarget, ids::deliveryTolerance, ids::deliveryPeak };
@@ -305,9 +308,27 @@ namespace keel
         {
             const int index = style.getSelectedItemIndex();
             if (index >= 0 && matchingStyle (processor.parameters) != styles()[static_cast<std::size_t> (index)].name)
+            {
+                const SettingsHistory::Group oneStep (processor.settingsHistory);
                 applyStyle (styles()[static_cast<std::size_t> (index)], processor.parameters);
+            }
             updateStyleBox();
         };
+        addAndMakeVisible (presetButton);
+        presetButton.getProperties().set (helpProperty, "Presets: save every setting under a name, and load it in any session. Listening and the Delivery Check aren't part of it.");
+        presetButton.onClick = [this] { showPresetMenu(); };
+        addChildComponent (presetName);
+        presetName.setFont (juce::FontOptions (14.0f));
+        presetName.setInputRestrictions (80);
+        presetName.setTextToShowWhenEmpty ("Name, then Enter (Esc cancels)", colours::dimText);
+        presetName.setColour (juce::TextEditor::backgroundColourId, colours::panel);
+        presetName.setColour (juce::TextEditor::textColourId, colours::text);
+        presetName.setColour (juce::TextEditor::outlineColourId, colours::outline);
+        presetName.setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
+        presetName.onReturnKey = [this] { finishNamingPreset (true); };
+        presetName.onEscapeKey = [this] { finishNamingPreset (false); };
+        presetName.onTextChange = [this] { replaceName.clear(); };
+
         addAndMakeVisible (styleExplanation);
         styleExplanation.setColour (juce::Label::textColourId, colours::dimText);
         styleExplanation.setFont (juce::FontOptions (12.0f));
@@ -337,13 +358,31 @@ namespace keel
         advancedButton.getProperties().set (helpProperty, "Advanced: every detailed control. Gold arcs show where the macros have moved them.");
         advancedButton.onClick = [this] { setAdvancedVisible (advancedButton.getToggleState()); };
 
+        for (int set = 0; set < 2; ++set)
+        {
+            auto& button = setButtons[static_cast<std::size_t> (set)];
+            addAndMakeVisible (button);
+            button.setConnectedEdges (set == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
+            button.getProperties().set (helpProperty, "A and B: two sets of settings to switch between. Listening and the Delivery Check stay put.");
+            button.onClick = [this, set] { processor.settingsHistory.chooseSet (set); timerCallback(); };
+        }
+        addAndMakeVisible (copyButton);
+        copyButton.getProperties().set (helpProperty, "Copy: makes the other set of settings (A or B) the same as the one playing.");
+        copyButton.onClick = [this] { processor.settingsHistory.copyToOther(); };
+        addAndMakeVisible (undoButton);
+        undoButton.getProperties().set (helpProperty, "Undo: takes back your last change. Automation and Aim's own moves aren't steps.");
+        undoButton.onClick = [this] { processor.settingsHistory.undo(); timerCallback(); };
+        addAndMakeVisible (redoButton);
+        redoButton.getProperties().set (helpProperty, "Redo: puts back the last change you undid.");
+        redoButton.onClick = [this] { processor.settingsHistory.redo(); timerCallback(); };
+
         addAndMakeVisible (resetButton);
         resetButton.getProperties().set (helpProperty, explanationFor ("reset"));
         resetButton.onClick = [this] { processor.resetMeters(); };
 
         for (auto* label : { &latency, &listenStatus, &warning, &help })
             addAndMakeVisible (*label);
-        latency.setJustificationType (juce::Justification::centredRight);
+        latency.setJustificationType (juce::Justification::centredLeft);
         latency.setColour (juce::Label::textColourId, colours::dimText);
         latency.getProperties().set (helpProperty, explanationFor ("latency"));
         listenStatus.setColour (juce::Label::textColourId, colours::accent);
@@ -357,6 +396,22 @@ namespace keel
         // The painted Gained and Distortion readouts explain themselves on hover.
         addAndMakeVisible (costHover);
         costHover.getProperties().set (helpProperty, explanationFor ("cost"));
+
+        // What a screen reader says: the parameter's name, its value, then the explanation.
+        for (const auto& [id, control] : controls)
+            if (id != ids::listen) // three buttons, named by their text
+                if (const auto* parameter = processor.parameters.getParameter (id))
+                {
+                    control->setTitle (parameter->getName (128));
+                    control->setHelpText (explanationFor (id));
+                }
+        style.setTitle ("Style");
+        style.setHelpText (explanationFor ("style"));
+        setButtons[0].setTitle ("Settings A");
+        setButtons[1].setTitle ("Settings B");
+        copyButton.setTitle ("Copy to the other settings");
+        presetName.setTitle ("Preset name");
+        resetButton.setTitle ("Reset meters");
 
         // Set once every child exists, so each takes the look (text boxes copy their colours).
         setLookAndFeel (&lookAndFeel);
@@ -477,6 +532,23 @@ namespace keel
             }
     }
 
+    bool KeelEditor::keyPressed (const juce::KeyPress& key)
+    {
+        const auto command = juce::ModifierKeys::commandModifier;
+        const bool undoKey = key == juce::KeyPress ('z', command, 0);
+        const bool redoKey = key == juce::KeyPress ('z', command | juce::ModifierKeys::shiftModifier, 0) || key == juce::KeyPress ('y', command, 0);
+        auto& history = processor.settingsHistory;
+        // With nothing to undo here, the host may have something.
+        if ((undoKey && ! history.canUndo()) || (redoKey && ! history.canRedo()) || ! (undoKey || redoKey))
+            return false;
+        if (undoKey)
+            history.undo();
+        else
+            history.redo();
+        timerCallback();
+        return true;
+    }
+
     void KeelEditor::mouseExit (const juce::MouseEvent&)
     {
         help.setText (defaultHelp, juce::dontSendNotification);
@@ -567,6 +639,72 @@ namespace keel
             styleExplanation.setText (text, juce::dontSendNotification);
     }
 
+    void KeelEditor::showPresetMenu()
+    {
+        const auto names = presets.names();
+        juce::PopupMenu menu;
+        menu.addItem ("Save as...", [this] { beginNamingPreset(); });
+        menu.addItem ("Show the presets folder", [this]
+        {
+            if (presets.getFolder().createDirectory().wasOk())
+                presets.getFolder().revealToUser();
+        });
+        menu.addSeparator();
+        if (names.isEmpty())
+            menu.addItem ("No presets yet", false, false, nullptr);
+        for (const auto& name : names)
+            menu.addItem (name, [this, name] { loadPreset (name); });
+
+        // If the interface closes first, no item is called.
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetButton).withDeletionCheck (*this));
+    }
+
+    void KeelEditor::loadPreset (const juce::String& name)
+    {
+        if (const auto preset = presets.load (name))
+        {
+            processor.settingsHistory.applyPreset (*preset);
+            help.setText ("Loaded " + name + ".", juce::dontSendNotification);
+        }
+        else
+            help.setText ("Couldn't load " + name + ": the file is missing or damaged.", juce::dontSendNotification);
+        timerCallback();
+    }
+
+    void KeelEditor::beginNamingPreset()
+    {
+        replaceName.clear();
+        presetName.setText ({}, juce::dontSendNotification);
+        styleExplanation.setVisible (false);
+        presetName.setVisible (true);
+        if (isShowing())
+            presetName.grabKeyboardFocus();
+    }
+
+    void KeelEditor::finishNamingPreset (bool save)
+    {
+        if (save)
+        {
+            const auto name = PresetStore::usableName (presetName.getText());
+            if (name.isEmpty())
+                return;
+            if (presets.exists (name) && replaceName != name)
+            {
+                replaceName = name;
+                help.setText (name + " already exists: press Enter again to replace it.", juce::dontSendNotification);
+                return;
+            }
+            if (! presets.save (name, *processor.settingsHistory.toPreset()))
+            {
+                help.setText ("Couldn't save to " + presets.getFolder().getFullPathName(), juce::dontSendNotification);
+                return;
+            }
+            help.setText ("Saved " + name + ".", juce::dontSendNotification);
+        }
+        presetName.setVisible (false);
+        styleExplanation.setVisible (true);
+    }
+
     void KeelEditor::timerCallback()
     {
         grHistory.push (processor.meters.takeGainReductionPeak());
@@ -580,14 +718,29 @@ namespace keel
         for (int m = 0; m < 3; ++m)
             listenButtons[static_cast<std::size_t> (m)].setToggleState (m == mode, juce::dontSendNotification);
 
+        for (int set = 0; set < 2; ++set)
+            setButtons[static_cast<std::size_t> (set)].setToggleState (set == processor.settingsHistory.activeSet(), juce::dontSendNotification);
+        undoButton.setEnabled (processor.settingsHistory.canUndo());
+        redoButton.setEnabled (processor.settingsHistory.canRedo());
+
         const int previewChoice = juce::roundToInt (processor.parameters.getRawParameterValue (ids::preview)->load());
         if (previewTarget.isVisible() != (previewChoice == 3))
             previewTarget.setVisible (previewChoice == 3);
 
         const int samples = processor.currentLatency();
         const double rate = processor.getSampleRate() > 0.0 ? processor.getSampleRate() : 48000.0;
-        latency.setText ("Latency " + juce::String (samples) + " samples (" + juce::String (1000.0 * samples / rate, 2) + " ms)",
-                         juce::dontSendNotification);
+        // The codec preview's reading, beside its box while one is on; otherwise the latency.
+        const int codecChoice = juce::roundToInt (processor.parameters.getRawParameterValue (ids::codecPreview)->load());
+        const float decoded = processor.meters.codecTruePeak.load();
+        const bool over = codecChoice > 0 && decoded > 0.0f; // false for no reading (NaN)
+        latency.setColour (juce::Label::textColourId, over ? colours::warning : colours::dimText);
+        if (codecChoice > 0)
+            latency.setText (std::isnan (decoded) ? juce::String ("Decoded peak --")
+                                                  : "Decoded peak " + formatDb (decoded, "dBTP") + (over ? ": will clip" : ""),
+                             juce::dontSendNotification);
+        else
+            latency.setText ("Latency " + juce::String (samples) + " samples (" + juce::String (1000.0 * samples / rate, 2) + " ms)",
+                             juce::dontSendNotification);
 
         juce::String status;
         if (mode == 1)
@@ -682,7 +835,7 @@ namespace keel
 
         g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
         g.setColour (colours::dimText);
-        g.drawText ("STYLE", 16, 225, 80, 14, juce::Justification::centredLeft);
+        g.drawText ("STYLE", 16, 225, 40, 14, juce::Justification::centredLeft);
         g.drawText ("METERS", meterArea.getX(), 54, 200, 14, juce::Justification::centredLeft);
 
         g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
@@ -690,7 +843,7 @@ namespace keel
         g.drawText ("TRUE-PEAK GRID", truePeakGrid.getX(), truePeakGrid.getY() - 14, truePeakGrid.getWidth(), 13, juce::Justification::centredLeft);
 
         g.setFont (juce::FontOptions (11.5f));
-        g.drawText (buildLabel(), getWidth() - 242, getHeight() - 28, 230, 26, juce::Justification::centredRight);
+        g.drawText (buildLabel(), getWidth() - 258, getHeight() - 28, 230, 26, juce::Justification::centredRight);
 
         // Readouts: always the real master, whatever is being listened to. Two columns of five.
         const auto& m = processor.meters;
@@ -764,9 +917,13 @@ namespace keel
             x += 76;
         }
         preview.setBounds (x + 14, 10, 116, 26);
-        previewTarget.setBounds (x + 136, 10, 170, 26);
+        previewTarget.setBounds (x + 136, 10, 148, 26);
+        undoButton.setBounds (632, 10, 46, 26);
+        redoButton.setBounds (680, 10, 46, 26);
+        setButtons[0].setBounds (734, 10, 24, 26);
+        setButtons[1].setBounds (758, 10, 24, 26);
+        copyButton.setBounds (784, 10, 42, 26);
         advancedButton.setBounds (getWidth() - 110, 10, 94, 26);
-        latency.setBounds (getWidth() - 340, 10, 222, 26);
 
         // Main controls.
         layoutKnobRow ({ 16, 56, 240, 136 }, { ids::input, ids::ceiling });
@@ -781,8 +938,10 @@ namespace keel
         dither.setBounds (276, 184, 124, 24);
         ditherShaping.setBounds (404, 184, 66, 24);
         ditherShape.setBounds (472, 184, 74, 24);
-        style.setBounds (100, 220, 140, 24);
+        style.setBounds (58, 220, 118, 24);
+        presetButton.setBounds (180, 220, 62, 24);
         styleExplanation.setBounds (248, 220, 296, 24);
+        presetName.setBounds (248, 220, 296, 24);
         layoutKnobRow ({ 16, 254, 520, 142 }, { ids::punchDensity, ids::lowEndStability, ids::edge });
 
         // Meters.
@@ -805,6 +964,8 @@ namespace keel
             deliveryCheck.setBounds (meterArea.getX(), 306, 140, 22);
         warning.setBounds (meterArea.getX() - 4, 334, meterArea.getWidth(), 20);
         listenStatus.setBounds (meterArea.getX() - 4, 356, meterArea.getWidth(), 20);
+        latency.setBounds (meterArea.getX() - 4, 378, meterArea.getWidth() - 120, 20);
+        codecPreview.setBounds (meterArea.getRight() - 112, 377, 112, 22);
 
         // Advanced panel: timing and clipper (eight) above; low end, detection and stereo, and key (nine) below.
         advancedArea = { 0, compactHeight - 30, getWidth(), advancedHeight - compactHeight };
@@ -828,6 +989,6 @@ namespace keel
         layoutKnobRow (top.withTrimmedTop (16), { ids::lookahead, ids::attack, ids::hold, ids::release, ids::releaseAdapt, ids::ride, ids::clipBalance, ids::clipKnee });
         layoutKnobRow (bottom.withTrimmedTop (16), { ids::lowEndHold, ids::lowBandLink, ids::lowWeight, ids::midWeight, ids::highWeight, ids::stereoLink, ids::steadyLink, ids::msLink, ids::keyGain });
 
-        help.setBounds (12, getHeight() - 28, getWidth() - 262, 26);
+        help.setBounds (12, getHeight() - 28, getWidth() - 278, 26);
     }
 } // namespace keel

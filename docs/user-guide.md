@@ -55,6 +55,8 @@ On macOS, drag these to the Bin (macOS asks for your password), then run `sudo p
 for p in au vst3 clap app docs; do sudo pkgutil --forget com.keel.keel.$p; done
 ```
 
+Your own presets are left where they are (see [Presets](#presets)); delete their folder too if you don't want them.
+
 ### Finding it in your host
 
 If Keel doesn't appear, rescan plug-ins in your host. Logic Pro lists it under **Audio Units > Keel**.
@@ -63,11 +65,13 @@ If Keel doesn't appear, rescan plug-ins in your host. Logic Pro lists it under *
 
 The window is arranged into five areas:
 
-- **Top bar**: what you hear (**Output**, **Compare**, **Delta**), **Streaming Preview** (Off, −14 LUFS, −16 LUFS, Custom), and the exact **Latency** reported to your host in samples and milliseconds.
+- **Top bar**: what you hear (**Output**, **Compare**, **Delta**), **Streaming Preview** (Off, −14 LUFS, −16 LUFS, Custom), **Undo** and **Redo**, and the **A** and **B** settings (see [Undo, A and B](#undo-a-and-b)).
 - **Main controls**: **Input**, **Ceiling**, **Aim**, **Style**, **True Peak** (with its grid and **Tight**), **Fine Peaks**, **Oversampling**, **DC Filter**, **Dither**, and the three macros (**Punch / Density**, **Low-end Stability**, **Edge**).
-- **Meters**: ten seconds of gain-reduction history; Momentary, Short-term and Integrated loudness, Loudness Range, True Peak, current gain reduction, input Short-term loudness, **Gained** and **Distortion**, and **Delivery Check** beneath them. The meters always show the real master, whatever listening mode is chosen.
+- **Meters**: ten seconds of gain-reduction history; Momentary, Short-term and Integrated loudness, Loudness Range, True Peak, current gain reduction, input Short-term loudness, **Gained** and **Distortion**, with **Delivery Check** and the exact **Latency** reported to your host beneath them. The meters always show the real master, whatever listening mode is chosen.
 - **Advanced panel**: opens beneath the main controls to expose every detailed parameter (Timing, Clipper, Low End, Detection and Stereo, Key). When a macro moves a control, a gold arc runs from the control's own setting to where it now sits.
 - **Help bar**: along the bottom, showing a one-line explanation of whatever control the pointer is over.
+
+To resize the window, drag its bottom-right corner (or its edge, where your host allows it), from 75 % to 200 %. The size is kept with the session.
 
 ## Styles
 
@@ -150,6 +154,32 @@ Keel has an optional side-chain input bus (off, mono or stereo, routed in your h
 
 With Dither on, Keel leaves just enough room under the ceiling (0.002 dB at 16-bit, or 0.006 dB with Hearing) so the dithered output still never crosses the ceiling.
 
+## Undo, A and B
+
+- **Undo** and **Redo** step through your last 200 changes, including a change of style. The keys are Cmd+Z and Shift+Cmd+Z on macOS, Ctrl+Z and Ctrl+Y (or Shift+Ctrl+Z) elsewhere; some hosts keep these keys for themselves. Host automation and the moves Aim makes aren't steps, and undoing leaves them alone, except that undoing the **Aim** switch also puts **Input** back where it was. Undo starts afresh when a session loads.
+- **A** and **B** hold two complete sets of settings, each with its own undo steps. B starts as a copy of A. **Copy** makes the set you aren't hearing the same as the one you are. Both are saved with the session.
+- What you listen to, Streaming Preview and Delivery Check stay the same in A and B, so you can switch between them in **Compare** or with a preview on. If A and B use different Oversampling, True Peak or Lookahead settings, the latency changes with them and your host may pause briefly.
+
+## Codec preview
+
+The box under the meters (**No codec** by default) plays the master as listeners get it: encoded and decoded again, as Opus (96, 128 or 192 kbit/s) or Vorbis (about 96, 160 or 320 kbit/s).
+
+- **Decoded peak**, beside the box, is the highest true peak after decoding. Lossy encoding can push peaks up; above 0 dBTP it turns orange, because many players will clip there. Lower **Ceiling** until it doesn't. **Reset** clears it along with the other meters.
+- You hear the preview about a quarter of a second late, so meters and picture run slightly ahead of the sound. The latency your host is told doesn't change.
+- The other meters keep showing the real master. **Delta** plays without the codec.
+- An offline bounce is always the real master, even with a codec left on. When your host records or bounces in real time, choose **No codec** first.
+- It uses extra CPU, but only while a codec is chosen.
+
+## Presets
+
+**Presets** saves every setting under a name of your own and loads it in any session, in any host. Choose **Save as...**, type a name and press Enter; if the name is taken, Enter again replaces it. Loading a preset is one undo step. What you listen to, Streaming Preview, Codec Preview and Delivery Check aren't part of it.
+
+Each preset is one small file, so you can copy them between computers. **Show the presets folder** opens the place they're kept, which is also where to rename or delete them:
+
+- macOS: `~/Library/Application Support/Keel/Presets`
+- Windows: `%APPDATA%\Keel\Presets`
+- Linux: `~/.config/Keel/Presets`
+
 ## Listening
 
 Switching listening modes crossfades cleanly over about 10 ms. **Output** mode is bit-identical to the master.
@@ -159,6 +189,8 @@ Switching listening modes crossfades cleanly over about 10 ms. **Output** mode i
 - **Delta**: plays `input × input gain − output` — only what the limiter took away. Silent when no limiting occurs.
 - **Streaming Preview**: turns louder masters down to the chosen target (**−14 LUFS**, **−16 LUFS**, or **Custom** from −24 to −6 LUFS) and turns quieter masters up only as far as −1 dBTP allows, so you hear how streaming normalisation treats the track. The meters always show the real master.
 
+Your host's own **bypass** button plays the untouched input, kept in time with the rest of the session, and fades rather than clicks. It isn't level-matched, so use **Compare** to judge the sound. The meters go on showing the master, and Aim waits until bypass is off.
+
 ## Aim
 
 **Aim** automatically moves **Input** until the master's integrated loudness reaches **Aim Target** (−24 to −6 LUFS, default −14 LUFS), then holds.
@@ -166,6 +198,7 @@ Switching listening modes crossfades cleanly over about 10 ms. **Output** mode i
 - Press **Reset** on the meters, switch **Aim** on, and play the song from start to finish.
 - Aim learns what the limiter does to loudness per drive level and solves over everything heard so far, so one play of a song is enough for the final Input setting to bounce within about 0.3 LU of the target.
 - Aim moves only **Input** (recorded as normal host automation); it never changes Ceiling or any other control, and stops at 0 or 24 dB if the target is out of reach.
+- In an offline bounce Aim holds **Input** where it is, so every bounce is the same. Play the song through first, then bounce.
 
 ## Meters, cost and delivery check
 
@@ -189,7 +222,7 @@ Under the meters, **Delivery Check** compares your integrated loudness and true 
 
 ## Latency and measurements
 
-Keel displays its exact latency in samples and milliseconds in the top bar; what is shown is exactly what is reported to your host and verified by tests in every mode.
+Keel displays its exact latency in samples and milliseconds under the meters; what is shown is exactly what is reported to your host and verified by tests in every mode.
 
 At default settings (Clear, 4× oversampling, True Peak 8×, Lookahead 5 ms, 44.1 kHz), latency is **442 samples (10.02 ms)**. Shortening **Lookahead** to 1.5 ms reduces it to **287 samples (6.51 ms)**.
 

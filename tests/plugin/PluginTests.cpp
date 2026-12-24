@@ -7,10 +7,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <numbers>
 #include <thread>
+#include <vector>
 
 using Catch::Matchers::WithinAbs;
 
@@ -78,6 +80,27 @@ TEST_CASE ("Every parameter has a control in the interface", "[editor]")
         REQUIRE (editor.controlFor (id) != nullptr);
         CHECK (keel::KeelEditor::explanationFor (id).isNotEmpty());
     }
+}
+
+TEST_CASE ("Every control has a name and an explanation for screen readers", "[editor][accessibility]")
+{
+    keel::KeelProcessor processor;
+    keel::KeelEditor editor (processor);
+
+    for (auto* parameter : processor.getParameters())
+    {
+        const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter)->getParameterID();
+        if (id == keel::ids::listen)
+            continue; // three buttons, each named by its text
+        INFO (id);
+        auto* control = editor.controlFor (id);
+        CHECK (control->getTitle() == parameter->getName (128));
+        CHECK (control->getHelpText() == keel::KeelEditor::explanationFor (id));
+        CHECK (control->isAccessible());
+    }
+    CHECK (editor.styleBox().getTitle() == "Style");
+    CHECK (editor.setButton (0).getTitle() == "Settings A");
+    CHECK (editor.setButton (1).getTitle() == "Settings B");
 }
 
 TEST_CASE ("The Advanced panel opens beneath the main controls", "[editor]")
@@ -1577,4 +1600,276 @@ TEST_CASE ("Corrupt, empty or foreign state never crashes or overwrites paramete
 
     CHECK_THAT (value (processor, keel::ids::input), WithinAbs (7.25, 1.0e-4));
     CHECK_THAT (value (processor, keel::ids::ceiling), WithinAbs (-2.5, 1.0e-4));
+}
+
+namespace
+{
+    /** Repeatable noise well over the ceiling, so the limiter is always at work. */
+    std::vector<float> loudNoise (int samples)
+    {
+        juce::Random random (20261223);
+        std::vector<float> noise (static_cast<std::size_t> (samples));
+        for (auto& v : noise)
+            v = 3.0f * (random.nextFloat() - 0.5f);
+        return noise;
+    }
+
+    /** Plays `input` through both channels (the right at half level), bypassed from `from` to `to`. */
+    std::vector<float> playBypassing (keel::KeelProcessor& p, const std::vector<float>& input, int from, int to, int blockSize = 256)
+    {
+        std::vector<float> output;
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        juce::MidiBuffer midi;
+        for (int start = 0; start + blockSize <= static_cast<int> (input.size()); start += blockSize)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                buffer.setSample (0, i, input[static_cast<std::size_t> (start + i)]);
+                buffer.setSample (1, i, 0.5f * input[static_cast<std::size_t> (start + i)]);
+            }
+            if (start >= from && start < to)
+                p.processBlockBypassed (buffer, midi);
+            else
+                p.processBlock (buffer, midi);
+            output.insert (output.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + blockSize);
+        }
+        return output;
+    }
+}
+
+TEST_CASE ("Host bypass plays the untouched input at the reported latency, in every mode", "[plugin][bypass]")
+{
+    const auto input = loudNoise (256 * 200);
+
+    for (int oversampling = 0; oversampling < 6; ++oversampling)
+        for (float listening : { 0.0f, 1.0f, 2.0f })
+        {
+            INFO ("oversampling " << oversampling << ", listening " << listening);
+            keel::KeelProcessor processor;
+            set (processor, keel::ids::oversampling, static_cast<float> (oversampling));
+            set (processor, keel::ids::listen, listening);
+            set (processor, keel::ids::preview, 1.0f);
+            set (processor, keel::ids::input, 6.0f);
+            prepare (processor, 256);
+            const int latency = processor.getLatencySamples();
+            REQUIRE (latency > 0);
+
+            // The fade lands exactly on its target after about 160 ms (30 blocks).
+            const auto output = playBypassing (processor, input, 256 * 40, 256 * 200);
+            int wrong = 0;
+            for (std::size_t i = 256 * 80; i < output.size(); ++i)
+                wrong += output[i] != input[i - static_cast<std::size_t> (latency)];
+            CHECK (wrong == 0);
+        }
+}
+
+TEST_CASE ("Coming back from bypass carries on as if it had never been switched", "[plugin][bypass]")
+{
+    const auto input = loudNoise (256 * 240);
+    const auto run = [&input] (int from, int to)
+    {
+        keel::KeelProcessor processor;
+        prepare (processor, 256);
+        return playBypassing (processor, input, from, to);
+    };
+    const auto never = run (0, 0), bypassed = run (256 * 60, 256 * 120);
+
+    int before = 0, after = 0;
+    for (std::size_t i = 0; i < never.size(); ++i)
+    {
+        if (i < 256 * 60)
+            before += never[i] != bypassed[i];
+        else if (i >= 256 * 160)
+            after += never[i] != bypassed[i];
+    }
+    CHECK (before == 0);
+    CHECK (after == 0);
+}
+
+TEST_CASE ("Switching bypass fades rather than clicks", "[plugin][bypass]")
+{
+    // A steady tone 6 dB over: limited and untouched versions differ only in level, so any
+    // step between neighbouring samples beyond the louder one's own slope is a click.
+    std::vector<float> input (256 * 240);
+    for (std::size_t i = 0; i < input.size(); ++i)
+        input[i] = 1.8f * static_cast<float> (std::sin (2.0 * std::numbers::pi * 100.0 * static_cast<double> (i) / rate));
+
+    keel::KeelProcessor processor;
+    prepare (processor, 256);
+    const auto output = playBypassing (processor, input, 256 * 100, 256 * 160);
+
+    const double slope = 1.8 * 2.0 * std::numbers::pi * 100.0 / rate;
+    double steepest = 0.0;
+    for (std::size_t i = 256 * 20; i < output.size(); ++i)
+        steepest = std::max (steepest, static_cast<double> (std::abs (output[i] - output[i - 1])));
+    CHECK (steepest < 1.2 * slope);
+}
+
+TEST_CASE ("Aim holds still while the host bypasses Keel", "[plugin][bypass][aim]")
+{
+    keel::KeelProcessor processor;
+    set (processor, keel::ids::aim, 1.0f);
+    set (processor, keel::ids::aimTarget, -9.0f);
+    prepare (processor, 256);
+
+    std::vector<float> quiet = loudNoise (256 * 800);
+    for (auto& v : quiet)
+        v *= 0.05f;
+    playBypassing (processor, quiet, 0, 256 * 800);
+    processor.applyAim();
+    CHECK (value (processor, keel::ids::input) == 0.0f);
+
+    playBypassing (processor, quiet, 0, 0);
+    processor.applyAim();
+    CHECK (value (processor, keel::ids::input) > 0.0f);
+}
+
+TEST_CASE ("An offline bounce with Aim on plays at the Input Aim left, and is the same every time", "[plugin][aim]")
+{
+    std::vector<float> quiet = loudNoise (256 * 1200);
+    for (auto& v : quiet)
+        v *= 0.05f;
+
+    // `movesEvery`: the interface timer runs by the clock, so how often it fires in a bounce is chance.
+    const auto bounce = [&quiet] (int movesEvery)
+    {
+        keel::KeelProcessor processor;
+        set (processor, keel::ids::aim, 1.0f);
+        set (processor, keel::ids::aimTarget, -9.0f);
+        set (processor, keel::ids::input, 6.0f);
+        processor.setNonRealtime (true);
+        prepare (processor, 256);
+
+        std::vector<float> output;
+        const int part = 256 * movesEvery;
+        for (int start = 0; start + part <= static_cast<int> (quiet.size()); start += part)
+        {
+            const std::vector<float> piece (quiet.begin() + start, quiet.begin() + start + part);
+            const auto played = playBypassing (processor, piece, 0, 0);
+            output.insert (output.end(), played.begin(), played.end());
+            processor.applyAim();
+        }
+        CHECK (std::abs (value (processor, keel::ids::input) - 6.0f) < 1.0e-5f);
+        return output;
+    };
+    CHECK (bounce (40) == bounce (300));
+}
+
+TEST_CASE ("A host reset drops the audio still inside, so what plays next starts clean", "[plugin][reset]")
+{
+    const auto before = loudNoise (256 * 60);
+    std::vector<float> next = loudNoise (256 * 100);
+    std::reverse (next.begin(), next.end());
+
+    for (int oversampling : { 0, 2, 4 })
+        for (float listening : { 0.0f, 1.0f, 2.0f })
+        {
+            INFO ("oversampling choice " << oversampling << ", listening " << listening);
+            const auto make = [&] (keel::KeelProcessor& p)
+            {
+                set (p, keel::ids::oversampling, static_cast<float> (oversampling));
+                set (p, keel::ids::listen, listening);
+                set (p, keel::ids::input, 12.0f);
+                set (p, keel::ids::dcFilter, 1.0f);
+                prepare (p, 256);
+            };
+
+            keel::KeelProcessor used;
+            make (used);
+            playBypassing (used, before, 0, 0);
+            used.reset();
+            const auto silence = playBypassing (used, std::vector<float> (256 * 40, 0.0f), 0, 0);
+            CHECK (std::all_of (silence.begin(), silence.end(), [] (float v) { return juce::exactlyEqual (v, 0.0f); }));
+
+            if (listening > 0.0f)
+                continue; // Compare's level match remembers how loud the song is, on purpose
+
+            // To the sample, what a new instance plays: a bounce doesn't depend on what was played before it.
+            keel::KeelProcessor again, fresh;
+            make (again);
+            make (fresh);
+            playBypassing (again, before, 0, 0);
+            again.reset();
+            CHECK (playBypassing (again, next, 0, 0) == playBypassing (fresh, next, 0, 0));
+        }
+}
+
+TEST_CASE ("A host reset keeps the meters' readings: some hosts reset at every stop", "[plugin][reset]")
+{
+    keel::KeelProcessor p;
+    prepare (p, 256);
+    playBypassing (p, loudNoise (256 * 800), 0, 0);
+    const float integrated = p.meters.integrated.load(), peak = p.meters.truePeak.load();
+    REQUIRE (integrated > -60.0f);
+
+    p.reset();
+    playBypassing (p, std::vector<float> (256 * 8, 0.0f), 0, 0);
+    CHECK (std::abs (p.meters.integrated.load() - integrated) < 0.2f);
+    CHECK (juce::exactlyEqual (p.meters.truePeak.load(), peak));
+}
+
+namespace
+{
+    /** Plays in step with the preview's thread: no faster than ten times real time. */
+    std::vector<float> playSlowly (keel::KeelProcessor& p, const std::vector<float>& input)
+    {
+        std::vector<float> output;
+        for (std::size_t start = 0; start + 4096 <= input.size(); start += 4096)
+        {
+            const std::vector<float> piece (input.begin() + static_cast<std::ptrdiff_t> (start), input.begin() + static_cast<std::ptrdiff_t> (start) + 4096);
+            const auto played = playBypassing (p, piece, 0, 0);
+            output.insert (output.end(), played.begin(), played.end());
+            juce::Thread::sleep (10);
+        }
+        return output;
+    }
+}
+
+TEST_CASE ("The codec preview is heard and metered, and changes nothing else", "[plugin][codec][thread]")
+{
+    const auto input = loudNoise (4096 * 30);
+    keel::KeelProcessor plain, previewed;
+    for (auto* p : { &plain, &previewed })
+        prepare (*p, 256);
+    set (previewed, keel::ids::codecPreview, 2.0f);
+    previewed.applyCodecPreview();
+
+    const auto master = playSlowly (plain, input), heard = playSlowly (previewed, input);
+    CHECK (std::isnan (plain.meters.codecTruePeak.load()));
+    CHECK (std::isfinite (previewed.meters.codecTruePeak.load()));
+    CHECK (std::equal (master.begin(), master.begin() + 8192, heard.begin())); // nothing old enough to play yet
+    CHECK_FALSE (std::equal (master.end() - 8192, master.end(), heard.end() - 8192));
+
+    // The meters read the real master, and the host is told the same latency.
+    CHECK (juce::exactlyEqual (previewed.meters.integrated.load(), plain.meters.integrated.load()));
+    CHECK (juce::exactlyEqual (previewed.meters.truePeak.load(), plain.meters.truePeak.load()));
+    CHECK (previewed.currentLatency() == plain.currentLatency());
+
+    // Delta doesn't play the codec's work.
+    set (plain, keel::ids::listen, 2.0f);
+    set (previewed, keel::ids::listen, 2.0f);
+    playBypassing (plain, input, 0, 0);
+    playBypassing (previewed, input, 0, 0);
+    CHECK (playBypassing (plain, input, 0, 0) == playBypassing (previewed, input, 0, 0));
+}
+
+TEST_CASE ("A bounce with the codec preview left on is the master, bit for bit", "[plugin][codec]")
+{
+    const auto input = loudNoise (4096 * 10);
+    const auto bounce = [&input] (float codec, bool playedFirst)
+    {
+        keel::KeelProcessor p;
+        set (p, keel::ids::codecPreview, codec);
+        prepare (p, 256);
+        if (playedFirst)
+        {
+            playSlowly (p, input);
+            p.reset();
+        }
+        p.setNonRealtime (true);
+        return playBypassing (p, input, 0, 0);
+    };
+    const auto master = bounce (0.0f, false);
+    CHECK (bounce (5.0f, false) == master);
+    CHECK (bounce (5.0f, true) == master);
 }

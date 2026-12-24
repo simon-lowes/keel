@@ -1,9 +1,11 @@
 #pragma once
 
+#include "CodecPreview.h"
 #include "LimiterChain.h"
 #include "LoudnessAim.h"
 #include "ListenStage.h"
 #include "Macros.h"
+#include "SettingsHistory.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -23,7 +25,16 @@ public:
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) KEEL_NONBLOCKING override;
+
+    /** The host stopped, or starts somewhere else: the audio still inside is dropped at the
+        next block (hosts call this from any thread). Meters, and what Aim has learnt, stay. */
+    void reset() override { audioResetRequested = true; }
+
+    /** The host's bypass: the untouched input, still delayed by the reported latency
+        (JUCE's default passes it early, out of step with every other track). */
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) KEEL_NONBLOCKING override;
     using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -43,6 +54,12 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState parameters;
+
+    /** How large the interface is drawn (1 is 100 %); kept in the session. */
+    std::atomic<float> interfaceScale { 1.0f };
+
+    /** Undo, redo and the A and B settings (message thread). */
+    SettingsHistory settingsHistory;
 
     /** Written into saved state; bump when the state's layout changes (parameter
         values themselves are always read by ID, so adding parameters needs no bump). */
@@ -67,6 +84,8 @@ public:
         std::atomic<float> distortionOverall { std::numeric_limits<float>::quiet_NaN() };
 
         /** Deepest gain reduction (dB) since the interface last took it, for the history. */
+        /** Codec preview: highest true peak decoded, dBTP; NaN without a reading. */
+        std::atomic<float> codecTruePeak { std::numeric_limits<float>::quiet_NaN() };
         std::atomic<float> gainReductionPeak { 0.0f };
 
         float takeGainReductionPeak() noexcept { return gainReductionPeak.exchange (0.0f); }
@@ -81,6 +100,10 @@ public:
 
     /** Moves Input to what Aim asks (message thread; the timer calls it 10 times a second). */
     void applyAim();
+
+    /** Starts, changes or stops the codec preview's thread as its control says (message
+        thread, from the timer; the audio thread can't). */
+    void applyCodecPreview();
 
     /** True while Key Input is on and the host is sending a key (for the interface). */
     std::atomic<bool> keyConnected { false };
@@ -101,14 +124,20 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override;
+
+    /** Both of the host's calls: the chain runs either way, so its state, the meters and
+        the latency carry straight on when bypass is switched. */
+    void processAll (juce::AudioBuffer<float>&, bool bypassed) noexcept KEEL_NONBLOCKING;
     ListenStage::Settings readListenSettings (float inputGainNow) const noexcept;
     void publishMeters (float gainReduction) noexcept;
 
     LimiterChain limiter;
     ListenStage listen;
+    CodecPreview codecPreview;
     int maxBlock = 512;
     std::atomic<int> latencyNeeded { 0 };
     std::atomic<bool> meterResetRequested { false };
+    std::atomic<bool> audioResetRequested { false };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGain;
 
     LoudnessAim aim;
@@ -156,6 +185,7 @@ private:
     std::atomic<float>* keyGainParam = nullptr;
     std::atomic<float>* aimParam = nullptr;
     std::atomic<float>* aimTargetParam = nullptr;
+    std::atomic<float>* codecPreviewParam = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeelProcessor)
 };
